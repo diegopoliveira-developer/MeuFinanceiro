@@ -424,6 +424,13 @@ em vez de deixá-la implícita.
       parcelas criadas nos meses e anos certos, em aberto, caindo nas faturas corretas do
       cartão na virada do ano. Sem erros de console.
 
+- [x] **Setas de navegação andam mês a mês.** ✅ **2026-12-10**, a pedido do usuário: "os
+      botões avançar e retroceder do ano, devem avançar mes por mes, ou eu clicando no ano,
+      para selecionar um ano específico". **Testado localmente** nos quatro usos do YearNav:
+      dez/2026 -> jan/2027 num clique e o inverso; limites desabilitados em jan do ano mais
+      antigo e dez do mais recente; Cartões idem, com a fatura acompanhando; Relatório Anual e
+      Dashboard em "Ano completo" seguiram anuais; console limpo.
+
 - [x] **Comando "repetir no próximo mês".** ✅ **2026-12-10**, a pedido do usuário: "criar um
       comando no lançamento que já cria ele no próximo mês, com os mesmos dados, apenas ainda
       não pago". Botão na linha, ao lado do duplicar. **Testado localmente** (planilha não

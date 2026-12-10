@@ -1949,7 +1949,9 @@ function DashboardTab({ dashboardScope, setDashboardScope, selectedMonth, setSel
           <h1 style={{ fontFamily: "'Fraunces', serif", fontSize: 26, fontWeight: 600 }}>Resumo Executivo</h1>
           <p className="text-[13px] mt-1" style={{ color: SLATE }}>Visão consolidada das finanças da família.</p>
         </div>
-        <YearNav selectedYear={selectedYear} setSelectedYear={setSelectedYear} availableYears={availableYears} currentYear={currentYear} archivedYears={archivedYears} />
+        {/* No escopo "Ano" não há mês selecionado em jogo, então as setas voltam a ser anuais. */}
+        <YearNav selectedYear={selectedYear} setSelectedYear={setSelectedYear} availableYears={availableYears} currentYear={currentYear} archivedYears={archivedYears}
+          {...(dashboardScope === "month" ? { selectedMonth, setSelectedMonth } : {})} />
           <div className="flex items-center gap-2 flex-wrap">
           <div className="flex rounded-lg overflow-hidden" style={{ border: `1px solid ${LINE}` }}>
             <button onClick={() => setDashboardScope("month")} className="px-3 py-1.5 text-[12.5px] font-medium" style={{ background: dashboardScope === "month" ? INK : PAPER, color: dashboardScope === "month" ? PAPER : INK }}>Mês</button>
@@ -2187,32 +2189,69 @@ const textoCollator = new Intl.Collator("pt-BR", { sensitivity: "base" });
 /* Navegação entre anos. Aparece nas telas com recorte de período e é o mesmo estado em
    todas — mudar o ano em Lançamentos muda também no Dashboard e em Cartões.
    O ano arquivado é marcado, porque ali a tela fica somente leitura. */
-function YearNav({ selectedYear, setSelectedYear, availableYears, currentYear, archivedYears }) {
+function YearNav({ selectedYear, setSelectedYear, availableYears, currentYear, archivedYears, selectedMonth, setSelectedMonth }) {
   const anos = availableYears.length ? availableYears : [currentYear];
   const idx = anos.indexOf(selectedYear);
-  const ir = (passo) => {
+
+  /* Onde há mês à vista, as setas andam MÊS A MÊS e atravessam a virada: de dezembro vão
+     direto para janeiro do ano seguinte. Antes pulavam o ano inteiro, e sair de dezembro para
+     janeiro exigia dois cliques em controles diferentes — a seta e depois o mês. O ano
+     específico se escolhe clicando no seletor ao lado, que continua ali.
+
+     Sem mês (Relatório Anual, e o Dashboard em escopo "Ano") elas seguem anuais: não há mês
+     para andar. É por isso que o modo é decidido pela presença das props, e não por uma
+     bandeira que cada chamada teria de lembrar de passar. */
+  const porMes = typeof setSelectedMonth === "function" && typeof selectedMonth === "number";
+
+  /* O salto de ano usa o ano VIZINHO NA LISTA, não `selectedYear ± 1`: a lista pode ter
+     buracos (um ano sem lançamento nenhum), e somar 1 levaria a um ano que não existe nela. */
+  const destino = (passo) => {
+    if (!porMes) {
+      const alvo = anos[idx + passo];
+      return alvo === undefined ? null : { year: alvo, month: null };
+    }
+    const m = selectedMonth + passo;
+    if (m >= 0 && m <= 11) return { year: selectedYear, month: m };
     const alvo = anos[idx + passo];
-    if (alvo !== undefined) setSelectedYear(alvo);
+    return alvo === undefined ? null : { year: alvo, month: passo > 0 ? 0 : 11 };
   };
+
+  const ir = (passo) => {
+    const d = destino(passo);
+    if (!d) return;
+    if (d.year !== selectedYear) setSelectedYear(d.year);
+    if (d.month !== null) setSelectedMonth(d.month);
+  };
+
+  // O título diz para onde vai — o que importa justamente na virada do ano.
+  const titulo = (passo) => {
+    const base = porMes ? (passo < 0 ? "Mês anterior" : "Próximo mês") : (passo < 0 ? "Ano anterior" : "Próximo ano");
+    const d = destino(passo);
+    if (!d) return base;
+    return porMes ? `${base} (${MONTHS_FULL[d.month]}/${d.year})` : `${base} (${d.year})`;
+  };
+
   const rotulo = (y) => {
     if (y < currentYear) return `${y} (arquivado)`;
     if (y === currentYear) return `${y} (ano atual)`;
     return String(y);
   };
+
+  const seta = (passo, Icone) => (
+    <button onClick={() => ir(passo)} disabled={!destino(passo)} title={titulo(passo)} aria-label={titulo(passo)}
+      className="px-1.5 py-1.5 rounded-md btn-ghost disabled:opacity-30" style={{ border: `1px solid ${LINE}`, color: INK }}>
+      <Icone size={14} />
+    </button>
+  );
+
   return (
     <div className="flex items-center gap-1">
-      <button onClick={() => ir(-1)} disabled={idx <= 0} title="Ano anterior" aria-label="Ano anterior"
-        className="px-1.5 py-1.5 rounded-md btn-ghost disabled:opacity-30" style={{ border: `1px solid ${LINE}`, color: INK }}>
-        <ChevronLeft size={14} />
-      </button>
+      {seta(-1, ChevronLeft)}
       <select value={selectedYear} onChange={(e) => setSelectedYear(Number(e.target.value))}
         className="px-2 py-1.5 text-[12.5px] rounded-md" style={{ ...inputStyle, minWidth: 128 }} aria-label="Ano">
         {anos.map((y) => <option key={y} value={y}>{rotulo(y)}</option>)}
       </select>
-      <button onClick={() => ir(1)} disabled={idx < 0 || idx >= anos.length - 1} title="Próximo ano" aria-label="Próximo ano"
-        className="px-1.5 py-1.5 rounded-md btn-ghost disabled:opacity-30" style={{ border: `1px solid ${LINE}`, color: INK }}>
-        <ChevronRight size={14} />
-      </button>
+      {seta(1, ChevronRight)}
     </div>
   );
 }
@@ -2436,7 +2475,7 @@ function LancamentosTab({ selectedMonth, setSelectedMonth, transactions, categor
           <p className="text-[13px] mt-1" style={{ color: SLATE }}>Janeiro a Dezembro — registre entradas e saídas mês a mês.</p>
         </div>
         <div className="flex items-center gap-2 flex-wrap">
-          <YearNav selectedYear={selectedYear} setSelectedYear={setSelectedYear} availableYears={availableYears}
+          <YearNav selectedYear={selectedYear} setSelectedYear={setSelectedYear} availableYears={availableYears} selectedMonth={selectedMonth} setSelectedMonth={setSelectedMonth}
             currentYear={currentYear} archivedYears={archivedYears} />
           {isViewingCurrent && (
             <>
@@ -3951,7 +3990,8 @@ function CartoesTab({ cards, cardInvoiceItems, catById, subById, selectedMonth, 
       </div>
 
       {/* Seletor de ano e de mês */}
-      <div className="mb-2"><YearNav selectedYear={selectedYear} setSelectedYear={setSelectedYear} availableYears={availableYears} currentYear={currentYear} archivedYears={archivedYears} /></div>
+      <div className="mb-2"><YearNav selectedYear={selectedYear} setSelectedYear={setSelectedYear} availableYears={availableYears} currentYear={currentYear} archivedYears={archivedYears}
+        selectedMonth={selectedMonth} setSelectedMonth={setSelectedMonth} /></div>
       <div className="flex flex-wrap gap-1.5 mb-5">
         {MONTHS.map((m, i) => (
           <button key={m} onClick={() => setSelectedMonth(i)} className="chip px-3 py-1.5 rounded-full text-[12.5px] font-medium whitespace-nowrap"

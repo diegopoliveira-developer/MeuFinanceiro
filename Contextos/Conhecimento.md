@@ -207,6 +207,12 @@ vale sempre o maior valor entre local e remoto.
 
 ---
 
+- **As setas do YearNav mudam de passo conforme as props.** Com `selectedMonth` e
+  `setSelectedMonth`, andam mês a mês e atravessam a virada; sem elas, andam de ano em ano.
+  É por isso que o Dashboard as passa só no escopo "Mês" e o Relatório Anual não as passa
+  nunca. Quem acrescentar um uso novo do componente decide o passo pelo que passa.
+- **O salto de ano do YearNav usa o vizinho NA LISTA, não `ano ± 1`.** `availableYears` pode
+  ter buracos (um ano sem lançamento nenhum), e somar 1 levaria a um ano fora da lista.
 - **"Repetir no próximo mês" e "Duplicar" são comandos diferentes, de propósito.** Duplicar
   abre o formulário pré-preenchido no MESMO mês, para conferência; repetir cria direto no mês
   seguinte, de um clique, em aberto. Os dois descartam a ligação com série de parcelas.

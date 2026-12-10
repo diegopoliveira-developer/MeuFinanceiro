@@ -14,7 +14,7 @@
  * Ordem: cronológica, mais recentes ao FINAL — a mesma convenção de
  * `Contextos/Decisoes.md` e `Contextos/Chat.log`.
  */
-const VERSION = '1.14.0';
+const VERSION = '1.15.0';
 
 const VERSION_HISTORY = [
     {
@@ -240,6 +240,18 @@ const VERSION_HISTORY = [
             'leva a ligação com série de parcelas nem a marca de "não será pago". Como o ' +
             'lançamento nasce num mês fora da tela, a linha mostra por alguns segundos onde ' +
             'ele foi criado.'
+    },
+    {
+        date: '2026-12-10',
+        version: '1.15.0',
+        description:
+            'As setas de navegação passaram a andar mês a mês onde há mês à vista ' +
+            '(Lançamentos, Cartões e o Dashboard em escopo mensal), atravessando a virada do ' +
+            'ano num clique só: de dezembro vão direto para janeiro do ano seguinte. Antes ' +
+            'pulavam o ano inteiro, e sair de dezembro para janeiro exigia dois cliques em ' +
+            'controles diferentes. O ano específico se escolhe pelo seletor ao lado, que ' +
+            'continua ali. No Relatório Anual e no Dashboard em escopo "Ano completo" elas ' +
+            'seguem anuais, por não haver mês para andar. O título de cada seta diz o destino.'
     },
 ];
 

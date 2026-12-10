@@ -409,3 +409,43 @@ TESTADO (navegador, instância local, planilha NÃO configurada):
 
 Em ano arquivado o comando some junto com Editar e Apagar, por estar sob a mesma
 guarda `isViewingCurrent`. Isso é estrutural, herdado — não foi testado de novo.
+
+2026-12-10 — Setas de navegação passam a andar mês a mês (1.15.0)
+
+PEDIDO: "os botões avançar e retroceder do ano, devem avançar mes por mes, ou eu
+clicando no ano, para selecionar um ano específico".
+
+As setas do YearNav pulavam o ano inteiro. Sair de dezembro para janeiro exigia
+dois cliques em controles diferentes: a seta do ano e depois o mês. O seletor de
+ano ao lado já permitia escolher ano específico, e continua.
+
+FEITO: as setas andam mês a mês e atravessam a virada — de dezembro vão direto
+para janeiro do ano seguinte, num clique. O título de cada seta diz o destino
+("Próximo mês (Janeiro/2027)"), que é o que importa justamente na virada.
+
+Escolhas, e por quê:
+  - O modo é decidido pela PRESENÇA das props selectedMonth/setSelectedMonth, e
+    não por uma bandeira que cada chamada teria de lembrar de passar. Onde não
+    há mês, não há o que passar, e as setas seguem anuais sozinhas.
+  - Relatório Anual não recebe mês: é relatório do ano, não tem mês. Dashboard
+    recebe só no escopo "Mês"; em "Ano completo" não há mês em jogo.
+  - O salto de ano usa o ano VIZINHO NA LISTA, não `selectedYear ± 1`:
+    availableYears pode ter buracos (um ano sem lançamento nenhum), e somar 1
+    levaria a um ano fora da lista.
+
+TESTADO (navegador, instância local, planilha NÃO configurada), nos quatro usos:
+  - Lançamentos: dez/2026 -> jan/2027 num clique, com ano e mês acompanhando; o
+    inverso também. Títulos corretos nos dois sentidos.
+  - Limites: em jan/2026 (ano mais antigo) a seta de voltar fica desabilitada;
+    em dez/2027 (mais recente) a de avançar. O título degrada para a forma sem
+    destino quando não há para onde ir.
+  - Cartões: mesma navegação, com a fatura acompanhando — jan/2027 -> dez/2026.
+  - Dashboard: setas mensais no escopo "Mês", anuais em "Ano completo",
+    alternando sozinhas ao trocar o escopo.
+  - Relatório Anual: seguiu anual.
+  - Console limpo em aba nova.
+
+Tropeço do caminho, para registro: a primeira edição do componente comeu a linha
+`  );` que fecha o return, e o build quebrou com "Expected )". O erro apareceu no
+build, não em silêncio — mas vale a lição de sempre conferir o fechamento quando
+se substitui um bloco inteiro por fatiamento de texto.
