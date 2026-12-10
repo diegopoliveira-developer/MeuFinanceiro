@@ -415,6 +415,15 @@ em vez de deixá-la implícita.
       Vite não tem CSP, então era invisível em teste local. O script virou
       `public/theme-init.js`. **Conferido no ar**: carregamento limpo, sem erro de console,
       `data-theme="dark"` aplicado antes da pintura.
+- [x] **Completar parcelas truncadas das séries antigas.** ✅ **2026-12-10**, a pedido do
+      usuário: "tenho parcelas que continuariam no próximo ano, porém como não havia essa
+      navegação elas não foram criadas, quero um botão para atualizar". Aviso + botão em
+      Parcelas & Recorrências, com pré-visualização. Continua depois da última parcela
+      existente, molda pelos campos dela, não preenche buraco no meio, idempotente.
+      **Testado localmente** com duas séries truncadas de propósito (uma comum, uma de cartão):
+      parcelas criadas nos meses e anos certos, em aberto, caindo nas faturas corretas do
+      cartão na virada do ano. Sem erros de console.
+
 - [ ] **PUSH PENDENTE — o repositório remoto não tem nenhum destes commits.** `git push` falha
       com 403: o Git Credential Manager desta máquina está autenticado como **`salveyuri`**, que
       não tem permissão em `diegopoliveira-developer/MeuFinanceiro`. O `gh` não está instalado.

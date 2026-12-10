@@ -708,3 +708,29 @@ não aquela parcela. É fricção, não erro: nada muda sem ser pedido.
 módulo de veículos, que conta as parcelas pagas a partir dele; mexer aqui bagunçaria aquele
 contador — o mesmo que o usuário já relatou quebrado em agosto.
 
+## 2026-12-10 — Reparar séries truncadas é botão explícito, não conserto automático
+
+**Decisão.** As séries criadas antes da 1.12.0 perderam as parcelas que cairiam no ano
+seguinte (a geração fazia `if (m > 11) break`). O reparo é oferecido por um **botão**, com
+pré-visualização do que será criado, e não aplicado sozinho ao carregar.
+
+**Por quê.**
+
+- Isto **grava na planilha real** do usuário. Um conserto automático escreveria dezenas de
+  lançamentos sem que ele soubesse, e a planilha é a fonte de verdade: desfazer dá trabalho.
+- O usuário precisa poder **conferir antes**. A pré-visualização mostra série por série quantas
+  parcelas, de quando até quando e quanto somam.
+- Um reparo silencioso no carregamento rodaria também em máquina de quem não quer o reparo, e
+  colidiria com a sincronização da planilha.
+
+**O reparo continua DEPOIS da última parcela existente, nunca preenche buraco no meio.** Um
+buraco no meio é provavelmente parcela que o usuário apagou de propósito, e recriá-la desfaria
+uma decisão dele. O truncamento de dezembro sempre falta no fim — que é o caso a resolver.
+
+**A última parcela existente é o molde**, valor incluído. Se o usuário alterou o valor das
+parcelas em aberto, é esse valor que vale daqui pra frente, não o da primeira parcela.
+
+**Série sem numeração em todas as entradas é ignorada**: sem `installmentNumber` não dá para
+saber o que falta sem arriscar duplicar.
+
+**Fica idempotente por construção**: completada a série, não falta nada, e o aviso some.

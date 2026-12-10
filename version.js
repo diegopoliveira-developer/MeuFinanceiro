@@ -14,7 +14,7 @@
  * Ordem: cronológica, mais recentes ao FINAL — a mesma convenção de
  * `Contextos/Decisoes.md` e `Contextos/Chat.log`.
  */
-const VERSION = '1.12.1';
+const VERSION = '1.13.0';
 
 const VERSION_HISTORY = [
     {
@@ -214,6 +214,20 @@ const VERSION_HISTORY = [
             '(public/theme-init.js), coberto por script-src \'self\' — sem enfraquecer a ' +
             'política com unsafe-inline nem fixar o hash do bloco, que voltaria a quebrar em ' +
             'silêncio se o script fosse editado.'
+    },
+    {
+        date: '2026-12-10',
+        version: '1.13.0',
+        description:
+            'Botão para completar parcelas que nunca chegaram a ser criadas. As séries feitas ' +
+            'antes da 1.12.0 perderam as parcelas que cairiam no ano seguinte, porque a ' +
+            'geração parava em dezembro — elas não existiam nem no app nem na planilha. O ' +
+            'aviso aparece em Parcelas & Recorrências quando há o que corrigir, com ' +
+            'pré-visualização do que será criado: série por série, quantas parcelas, de quando ' +
+            'até quando e quanto somam. O reparo continua depois da última parcela existente e ' +
+            'usa os campos dela como molde, sem tocar no que já foi pago e sem preencher ' +
+            'buraco no meio. Na lista de parcelas de uma série que atravessa a virada do ano, ' +
+            'o rótulo passou a mostrar o ano.'
     },
 ];
 

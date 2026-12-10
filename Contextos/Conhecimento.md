@@ -207,6 +207,14 @@ vale sempre o maior valor entre local e remoto.
 
 ---
 
+- **`missingInstallmentsOf` só olha para o FIM da série.** Continua depois da maior
+  `installmentNumber` existente e não preenche buraco no meio — de propósito, para não recriar
+  parcela que o usuário apagou. Se um dia aparecer um caso real de buraco no meio, é decisão
+  nova, não ajuste.
+- **O aviso de parcelas faltantes ignora os filtros da tela.** É calculado sobre todos os
+  parcelamentos: esconder uma série com parcela faltando porque o filtro de mês está ligado
+  faria o usuário crer que não há nada a corrigir.
+
 ## Armadilhas de build, deploy e ambiente
 
 - **Script inline no `index.html` funciona em desenvolvimento e QUEBRA EM PRODUÇÃO.** A CSP do

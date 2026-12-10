@@ -17,7 +17,7 @@ import {
   ArrowUpRight, ArrowDownRight, BookOpen, CheckCircle2, Circle, Clock,
   AlertTriangle, Eraser, Info, Repeat, ListOrdered, Infinity as InfinityIcon, Ban, Layers, Search, ClipboardPaste,
   Lock, LogOut, ShieldCheck, Archive, KeyRound, Eye, EyeOff, RefreshCw, ShieldAlert, Target, Copy, Landmark, Menu,
-  Sun, Moon, MonitorSmartphone, ChevronUp, ArrowUpDown, ChevronLeft
+  Sun, Moon, MonitorSmartphone, ChevronUp, ArrowUpDown, ChevronLeft, Wand2
 } from "lucide-react";
 
 /* =========================================================================
@@ -1495,6 +1495,7 @@ function Dashboard({ onLogout, authConfig, updateCredentials, verifyCredentials,
             <RecorrenciasTab
               transactions={transactions} catById={catById} subById={subById} cards={cards} vehicles={vehicles}
               togglePaid={togglePaid} endRecurrence={endRecurrence} updateRecurrenceFrom={updateRecurrenceFrom}
+              addTransactionSeries={addTransactionSeries}
               categories={categories}
               setTab={setTab} setSelectedMonth={setSelectedMonth} setSelectedYear={setSelectedYear} currentYear={currentYear}
             />
@@ -3201,6 +3202,101 @@ function EndRecurrenceModal({ group, onClose, onConfirm }) {
   );
 }
 
+/* Confirmação do preenchimento. Isto grava na planilha real do usuário, então mostra ANTES,
+   série por série, o que será criado — quantas parcelas, de quando até quando e o total. */
+function CompleteInstallmentsModal({ pendencias, onClose, onConfirm }) {
+  const totalParcelas = pendencias.reduce((soma, p) => soma + p.faltantes.length, 0);
+  const totalValor = pendencias.reduce(
+    (soma, p) => soma + p.faltantes.reduce((s, e) => s + Number(e.amount || 0), 0), 0);
+  const quando = (e) => `${MONTHS_FULL[e.month]}/${e.year}`;
+
+  return (
+    <Modal title="Completar parcelas que faltam" onClose={onClose} wide>
+      <div className="space-y-3.5">
+        <div className="flex items-start gap-2.5">
+          <div style={{ background: GOLD_SOFT, borderRadius: 999, padding: 10, flexShrink: 0 }}><Wand2 size={16} color={GOLD_INK} /></div>
+          <p className="text-[13px]" style={{ color: INK }}>
+            Estas parcelas deveriam existir e não existem: foram descartadas quando a série foi
+            criada, porque o sistema ainda parava em dezembro. Serão criadas <b>em aberto</b>,
+            continuando cada série a partir da última parcela que existe hoje.
+          </p>
+        </div>
+
+        <div className="rounded-lg overflow-hidden" style={{ border: `1px solid ${LINE}` }}>
+          {pendencias.map(({ group, faltantes }) => (
+            <div key={group.groupId} className="px-3 py-2.5 text-[12.5px]" style={{ borderBottom: `1px solid ${LINE}`, color: INK }}>
+              <div className="font-medium">{group.description}</div>
+              <div style={{ color: SLATE }}>
+                {faltantes.length} {faltantes.length === 1 ? "parcela" : "parcelas"}
+                {" "}({faltantes[0].installmentNumber}/{group.installmentTotal} a {faltantes[faltantes.length - 1].installmentNumber}/{group.installmentTotal})
+                {" · "}{quando(faltantes[0])}{faltantes.length > 1 && <> a {quando(faltantes[faltantes.length - 1])}</>}
+                {" · "}{brl(faltantes.reduce((s, e) => s + Number(e.amount || 0), 0))}
+              </div>
+            </div>
+          ))}
+        </div>
+
+        <div className="text-[12px] px-3 py-2.5 rounded-lg" style={{ background: SURFACE_ALT, color: SLATE }}>
+          Total: <b style={{ color: INK }}>{totalParcelas}</b> {totalParcelas === 1 ? "parcela" : "parcelas"} em{" "}
+          <b style={{ color: INK }}>{pendencias.length}</b> {pendencias.length === 1 ? "série" : "séries"},
+          somando <b style={{ color: INK }}>{brl(totalValor)}</b>. Vão para a planilha também.
+        </div>
+
+        <div className="flex justify-end gap-2 pt-2">
+          <button onClick={onClose} className="px-4 py-2 rounded-lg text-[13px] font-medium btn-ghost">Cancelar</button>
+          <button onClick={() => { onConfirm(); onClose(); }} className="btn-primary px-4 py-2 rounded-lg text-[13px] font-medium">
+            Criar {totalParcelas} {totalParcelas === 1 ? "parcela" : "parcelas"}
+          </button>
+        </div>
+      </div>
+    </Modal>
+  );
+}
+
+/* Reconstrói as parcelas que uma série deveria ter e NÃO TEM.
+
+   Antes de 2026-12-10 a geração de série parava em dezembro (`if (m > 11) break`), então uma
+   compra parcelada lançada perto do fim do ano criava só as parcelas daquele ano e descartava
+   em silêncio as seguintes — elas não existem nem no app nem na planilha. Esta função descobre
+   o que falta e monta os lançamentos que completam a série.
+
+   Continua SEMPRE depois da última parcela existente, nunca preenchendo buracos no meio: um
+   buraco no meio provavelmente é uma parcela que o usuário apagou de propósito, e recriá-la
+   seria desfazer uma decisão dele. O truncamento de dezembro sempre falta no FIM, que é o caso
+   que isto existe para resolver.
+
+   A última parcela existente é o molde de todos os campos — valor inclusive. Se o usuário
+   alterou o valor das parcelas em aberto, é esse valor que vale daqui pra frente, não o da
+   primeira parcela. */
+function missingInstallmentsOf(group) {
+  const total = Number(group.installmentTotal) || 0;
+  if (!total || !group.entries.length) return [];
+
+  // Sem numeração em todas as entradas não dá para saber o que falta sem arriscar duplicar.
+  const numeradas = group.entries.filter((e) => Number(e.installmentNumber) > 0);
+  if (numeradas.length !== group.entries.length) return [];
+
+  const ultima = numeradas.reduce((a, b) => (Number(a.installmentNumber) >= Number(b.installmentNumber) ? a : b));
+  const maiorNumero = Number(ultima.installmentNumber);
+  if (maiorNumero >= total) return [];
+
+  const ordinalDaUltima = entryOrdinal(ultima);
+  const faltantes = [];
+  for (let n = maiorNumero + 1; n <= total; n++) {
+    const corrido = ordinalDaUltima + (n - maiorNumero);
+    faltantes.push({
+      type: ultima.type, categoryId: ultima.categoryId, subId: ultima.subId,
+      description: ultima.description, amount: ultima.amount,
+      cardId: ultima.cardId, vehicleId: ultima.vehicleId,
+      dueDay: ultima.dueDay, notes: ultima.notes,
+      month: corrido % 12, year: Math.floor(corrido / 12),
+      installmentNumber: n, installmentTotal: total,
+      recurringGroupId: group.groupId, paid: false,
+    });
+  }
+  return faltantes;
+}
+
 /* Serve às duas seções: recorrência indefinida e parcelamento. O que muda é a linguagem —
    num parcelamento o usuário raciocina por "parcela 7 de 12", não por "a partir de julho".
 
@@ -3368,6 +3464,9 @@ function UpdateSeriesModal({ group, categories, cards, onClose, onConfirm }) {
 
 function InstallmentGroupCard({ group, catById, subById, togglePaid, expanded, onToggleExpand, onUpdateSeries, setTab, setSelectedMonth }) {
   const pct = Math.min(100, (group.paidCount / group.installmentTotal) * 100);
+  /* A série cabe num ano só? Decide se o rótulo das parcelas mostra o ano. */
+  const atravessaAnos = new Set(group.entries.map((e) => e.year ?? REFERENCE_YEAR_DEFAULT)).size > 1;
+
   return (
     <div className="ledger-card" style={{ background: PAPER }}>
       <div className="flex items-start justify-between gap-3 mb-2.5">
@@ -3410,6 +3509,8 @@ function InstallmentGroupCard({ group, catById, subById, togglePaid, expanded, o
 
       {expanded && (
         <div className="mt-2.5 space-y-1 max-h-56 overflow-y-auto pr-1">
+          {/* Numa série que atravessa a virada do ano, "Janeiro" logo abaixo de "Dezembro" não
+              diz de qual ano é. O ano entra no rótulo só quando a série abrange mais de um. */}
           {group.entries.map((e) => {
             const status = paymentStatus(e);
             const meta = (e.type === "income" ? STATUS_META_INCOME : STATUS_META)[status];
@@ -3417,7 +3518,7 @@ function InstallmentGroupCard({ group, catById, subById, togglePaid, expanded, o
               <div key={e.id} className="flex items-center justify-between px-2.5 py-1.5 rounded-md text-[12px]" style={{ background: SURFACE_ALT }}>
                 <div className="flex items-center gap-2">
                   <span className="font-medium" style={{ fontFamily: "'JetBrains Mono', monospace" }}>{e.installmentNumber}/{e.installmentTotal}</span>
-                  <span style={{ color: SLATE }}>{MONTHS_FULL[e.month]}</span>
+                  <span style={{ color: SLATE }}>{monthYearLabel(e, atravessaAnos)}</span>
                 </div>
                 <div className="flex items-center gap-2">
                   <span style={{ fontFamily: "'JetBrains Mono', monospace" }}>{brl(e.amount)}</span>
@@ -3479,12 +3580,13 @@ function IndefiniteGroupCard({ group, catById, subById, togglePaid, onEnd, onUpd
   );
 }
 
-function RecorrenciasTab({ transactions, categories, catById, subById, cards, vehicles, togglePaid, endRecurrence, updateRecurrenceFrom, setTab, setSelectedMonth, setSelectedYear, currentYear }) {
+function RecorrenciasTab({ transactions, categories, catById, subById, cards, vehicles, togglePaid, endRecurrence, updateRecurrenceFrom, addTransactionSeries, setTab, setSelectedMonth, setSelectedYear, currentYear }) {
   const [section, setSection] = useState("parcelamentos");
   const [installmentFilter, setInstallmentFilter] = useState("active");
   const [expandedGroups, setExpandedGroups] = useState({});
   const [endModalGroup, setEndModalGroup] = useState(null);
-  const [updateModalGroup, setAmountModalGroup] = useState(null);
+  const [updateModalGroup, setUpdateModalGroup] = useState(null);
+  const [completeModalOpen, setCompleteModalOpen] = useState(false);
 
   const [nameQuery, setNameQuery] = useState("");
   const [monthFilter, setMonthFilter] = useState("all");
@@ -3540,6 +3642,21 @@ function RecorrenciasTab({ transactions, categories, catById, subById, cards, ve
       return g;
     }).sort((a, b) => (a.completed === b.completed ? a.description.localeCompare(b.description) : a.completed - b.completed));
   }, [transactions]);
+
+  /* Séries às quais faltam parcelas. Calculado sobre TODOS os parcelamentos, de propósito:
+     os filtros da tela são de navegação, e esconder uma série com parcela faltando só porque
+     o filtro de mês está ligado faria o usuário acreditar que não há nada a corrigir. */
+  const pendenciasDeParcelas = useMemo(() => installmentGroups
+    .map((group) => ({ group, faltantes: missingInstallmentsOf(group) }))
+    .filter((p) => p.faltantes.length > 0)
+    .sort((a, b) => a.group.description.localeCompare(b.group.description)),
+  [installmentGroups]);
+  const totalParcelasFaltantes = pendenciasDeParcelas.reduce((soma, p) => soma + p.faltantes.length, 0);
+
+  const criarParcelasFaltantes = () => {
+    const todas = pendenciasDeParcelas.flatMap((p) => p.faltantes);
+    if (todas.length) addTransactionSeries(todas);
+  };
 
   const indefiniteGroups = useMemo(() => {
     const map = {};
@@ -3601,6 +3718,23 @@ function RecorrenciasTab({ transactions, categories, catById, subById, cards, ve
 
       {section === "parcelamentos" ? (
         <>
+          {totalParcelasFaltantes > 0 && (
+            <div className="flex flex-wrap items-center justify-between gap-3 px-3.5 py-3 rounded-lg mb-4"
+              style={{ background: GOLD_SOFT, color: GOLD_INK, border: `1px solid ${LINE}` }}>
+              <div className="flex items-start gap-2.5 text-[12.5px]">
+                <Wand2 size={15} style={{ flexShrink: 0, marginTop: 1 }} />
+                <span>
+                  <b>{totalParcelasFaltantes} {totalParcelasFaltantes === 1 ? "parcela" : "parcelas"}</b>
+                  {" "}de {pendenciasDeParcelas.length} {pendenciasDeParcelas.length === 1 ? "série" : "séries"}
+                  {" "}nunca chegaram a ser criadas — a geração parava em dezembro antes desta versão.
+                </span>
+              </div>
+              <button onClick={() => setCompleteModalOpen(true)}
+                className="btn-primary px-3.5 py-2 rounded-lg text-[12.5px] font-medium whitespace-nowrap">
+                Completar parcelas que faltam
+              </button>
+            </div>
+          )}
           <div className="flex gap-1.5 mb-4">
             {[["active", "Ativos"], ["completed", "Concluídos"], ["all", "Todos"]].map(([k, l]) => (
               <button key={k} onClick={() => setInstallmentFilter(k)} className="px-2.5 py-1 rounded-md text-[12px] font-medium" style={{ background: installmentFilter === k ? SAGE_SOFT : "transparent", color: installmentFilter === k ? SAGE : SLATE }}>{l}</button>
@@ -3612,7 +3746,7 @@ function RecorrenciasTab({ transactions, categories, catById, subById, cards, ve
             <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
               {visibleInstallments.map((g) => (
                 <InstallmentGroupCard key={g.groupId} group={g} catById={catById} subById={subById} togglePaid={togglePaid}
-                  onUpdateSeries={() => setAmountModalGroup(g)}
+                  onUpdateSeries={() => setUpdateModalGroup(g)}
                   expanded={!!expandedGroups[g.groupId]} onToggleExpand={() => setExpandedGroups((s) => ({ ...s, [g.groupId]: !s[g.groupId] }))}
                   setTab={setTab} setSelectedMonth={setSelectedMonth} />
               ))}
@@ -3627,7 +3761,7 @@ function RecorrenciasTab({ transactions, categories, catById, subById, cards, ve
             <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
               {visibleIndefinite.map((g) => (
                 <IndefiniteGroupCard key={g.groupId} group={g} catById={catById} subById={subById} togglePaid={togglePaid}
-                  onEnd={() => setEndModalGroup(g)} onUpdateSeries={() => setAmountModalGroup(g)}
+                  onEnd={() => setEndModalGroup(g)} onUpdateSeries={() => setUpdateModalGroup(g)}
                   setTab={setTab} setSelectedMonth={setSelectedMonth} />
               ))}
             </div>
@@ -3636,8 +3770,12 @@ function RecorrenciasTab({ transactions, categories, catById, subById, cards, ve
       )}
 
       {endModalGroup && <EndRecurrenceModal group={endModalGroup} onClose={() => setEndModalGroup(null)} onConfirm={(fromOrdinal) => endRecurrence(endModalGroup.groupId, fromOrdinal)} />}
+      {completeModalOpen && (
+        <CompleteInstallmentsModal pendencias={pendenciasDeParcelas}
+          onClose={() => setCompleteModalOpen(false)} onConfirm={criarParcelasFaltantes} />
+      )}
       {updateModalGroup && <UpdateSeriesModal group={updateModalGroup} categories={categories} cards={cards}
-        onClose={() => setAmountModalGroup(null)}
+        onClose={() => setUpdateModalGroup(null)}
         onConfirm={(fromOrdinal, patch) => updateRecurrenceFrom(updateModalGroup.groupId, fromOrdinal, patch)} />}
     </div>
   );

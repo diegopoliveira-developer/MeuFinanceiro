@@ -307,3 +307,53 @@ faturas. NÃO foi feito login em produção para testar as telas: produção nã
 ambiente de teste, e o agente não digita a senha do usuário fora de localhost.
 
 Versão 1.12.1.
+
+2026-12-10 — Completar parcelas que o truncamento de dezembro nunca criou (1.13.0)
+
+PEDIDO: "Eu tenho parcelas que continuariam no próximo ano, porem como não havia
+essa navegação elas n foram criadas, quero um botão para atualizar, e ele
+calcular os lançamentos que não foram salvos nos proximos meses de parcelamentos
+que ainda faltam parcelas a pagar".
+
+É o rastro que o bug do `if (m > 11) break` deixou nos dados REAIS: séries cujas
+parcelas do ano seguinte não existem nem no app nem na planilha. A 1.12.0 parou
+de produzir o problema; isto repara o que já aconteceu.
+
+FEITO: `missingInstallmentsOf(group)` descobre o que falta; aviso e botão no
+topo de Parcelas & Recorrências quando há o que corrigir; modal com
+pré-visualização série por série (quantas parcelas, de quando até quando,
+quanto somam) antes de gravar.
+
+Escolhas, e por quê:
+  - Botão explícito com prévia, não conserto automático: isto grava na planilha
+    real, e desfazer dá trabalho. Registrado em Decisoes.md.
+  - Continua SEMPRE depois da última parcela existente; não preenche buraco no
+    meio, que provavelmente é parcela apagada de propósito.
+  - A última parcela existente é o molde de todos os campos, valor incluído: se
+    o usuário alterou o valor das parcelas em aberto, é esse que vale adiante.
+  - Série sem installmentNumber em todas as entradas é ignorada — sem numeração
+    não dá para saber o que falta sem arriscar duplicar.
+  - O cálculo ignora os filtros da tela, senão um filtro de mês ligado faria o
+    usuário crer que não há nada a corrigir.
+  - Idempotente por construção: completada a série, o aviso some.
+
+Encontrado de passagem e corrigido: a lista de parcelas do card mostrava só
+"Janeiro" logo abaixo de "Dezembro" numa série que atravessa a virada — sem
+dizer de que ano. O helper monthYearLabel existia desde a 1.12.0 mas não era
+usado ali. Agora o ano aparece quando a série abrange mais de um.
+
+TESTADO (navegador, instância local, planilha NÃO configurada — nada saiu para
+dados reais), com duas séries truncadas de propósito:
+  - Série comum de 5 parcelas (nov/2026), com as 3 de 2027 apagadas: prévia
+    disse "3 parcelas (3/5 a 5/5) · Janeiro/2027 a Março/2027 · R$ 750,00";
+    criou nos meses e anos certos, em aberto, com categoria e dia de vencimento
+    herdados (inclusive o ajuste de dia útil em janeiro).
+  - Compra no cartão em 3x (dez/2026, cartão fechando dia 20), com as 2 de 2027
+    apagadas: reconstruídas e caindo nas faturas certas atravessando a virada —
+    fatura de janeiro/2027 (ciclo 21/12 a 20/01) com a parcela 2/3, fevereiro
+    com a 3/3, março vazia.
+  - Depois de completar, aviso e botão somem: não cria em duplicata.
+  - Nenhum erro de console.
+
+NÃO publicado: o deploy anterior foi autorizado para aquele pedido, e esta é
+mudança nova. Aguardando autorização à parte.
