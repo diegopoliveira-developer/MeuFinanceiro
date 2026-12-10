@@ -209,6 +209,30 @@ vale sempre o maior valor entre local e remoto.
 
 ## Armadilhas de build, deploy e ambiente
 
+- **Script inline no `index.html` funciona em desenvolvimento e QUEBRA EM PRODUÇÃO.** A CSP do
+  `firebase.json` usa `script-src 'self'`, que barra qualquer `<script>` inline; o servidor do
+  Vite não tem CSP nenhuma, então o problema é invisível em teste local e só aparece no ar.
+  Aconteceu em 2026-12-10 com o script que aplica o tema antes da primeira pintura — descoberto
+  no console da produção, logo depois do primeiro deploy. **Script novo vai em arquivo** sob
+  `public/`, carregado por `<script src>`; `'self'` então já o cobre. Não liberar
+  `'unsafe-inline'` (enfraquece a CSP inteira) nem fixar o hash do bloco (volta a quebrar em
+  silêncio no dia em que alguém editar o script). Ver `public/theme-init.js`.
+- **Firebase CLI do Windows e do WSL são instalações separadas, com logins separados.** O
+  `firebase login` feito no Ubuntu grava dentro do sistema de arquivos do WSL; o CLI do Windows
+  continua sem conta e `firebase login:list` responde "No authorized accounts" lá. Além disso,
+  `wsl <comando>` NÃO carrega o `.bashrc`, então o Node do nvm não entra no PATH e o CLI falha
+  com "incompatible with Node.js v18". Para ver o ambiente real do usuário:
+  `wsl bash -lic '<comando>'`.
+- **Deploy a partir do WSL: NÃO rodar `npm run deploy` lá.** Esse script faz `vite build`, que
+  usaria o `node_modules` instalado no Windows (binários errados) — a armadilha já registrada
+  acima. Buildar no Windows e, no WSL, rodar só `firebase deploy --only hosting`.
+- **`.firebaserc` não tem alias `default`** (só `MeuFinanceiro` e `meufinanceiro`), então
+  `firebase deploy` sem `--project` pode não achar projeto ativo. Passar sempre
+  `--project meufinanceiro-968d9`.
+- **Depois do deploy, o navegador serve o `index.html` do cache.** Conferir produção com um
+  parâmetro de query novo na URL, senão a verificação testa a versão antiga e dá falso
+  negativo — foi o que pareceu "deploy que não subiu" em 2026-12-10.
+
 ### A CSP não existe em `npm run dev`
 
 Os cabeçalhos de segurança vêm de `firebase.json` / `vercel.json`, aplicados pela hospedagem.

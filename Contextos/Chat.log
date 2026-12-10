@@ -261,3 +261,49 @@ ATRASADAS e janeiro/2027 paga.
 
 Versão 1.12.0. Commit autorizado pelo usuário nesta mensagem; DEPLOY NÃO —
 segue pendente e exige autorização à parte.
+
+ADENDO — push e deploy (2026-12-10)
+
+PUSH: BLOQUEADO. `git push` devolve 403 — "Permission to
+diegopoliveira-developer/MeuFinanceiro.git denied to salveyuri". O Git
+Credential Manager desta máquina guarda token de outra conta. Não foi
+resolvido pelo agente de propósito: trocar credencial armazenada é mexer em
+segredo da conta do usuário. O `gh` não está instalado.
+
+DEPLOY: FEITO, com autorização explícita. Caminho até ele:
+  - Firebase CLI do Windows: sem conta ("No authorized accounts"), e o arquivo
+    de configuração não existia no %APPDATA%.
+  - O usuário informou ter rodado o login "no ubuntu do windows". É o ponto: o
+    WSL tem sistema de arquivos próprio, então o login ficou dentro do Ubuntu.
+  - `wsl firebase login:list` ainda falhava, mas por outro motivo — `wsl <cmd>`
+    não carrega o .bashrc, então o nvm não entra no PATH e sobrava o Node v18,
+    incompatível com o CLI v15. Com `wsl bash -lic`, Node v24 e sessão ativa
+    como diego.poliveira1@gmail.com.
+  - Deployado do WSL com `firebase deploy --only hosting --project
+    meufinanceiro-968d9`, SEM build: `npm run deploy` faria `vite build` lá,
+    usando o node_modules de binários Windows — a armadilha já registrada. O
+    dist usado é o do build do Windows, com data conferida contra o fonte.
+  - `--project` explícito porque o .firebaserc não tem alias `default`.
+
+BUG ENCONTRADO EM PRODUÇÃO, logo após o primeiro deploy: a CSP do firebase.json
+(`script-src 'self'`) barrava o script inline que aplica o tema antes da
+primeira pintura — o modo noturno não era aplicado no carregamento. Funcionava
+no servidor do Vite, que não tem CSP: invisível em teste local, quebrado só no
+ar. Corrigido movendo o bloco para public/theme-init.js, coberto por 'self'.
+Recusadas as duas saídas fáceis: 'unsafe-inline' enfraquece a política inteira,
+e fixar o hash do bloco volta a quebrar em silêncio quando alguém editar o
+script. Republicado.
+
+Uma confusão a registrar: logo após o segundo deploy a página parecia não ter
+mudado. Era cache do navegador servindo o index.html antigo — com um parâmetro
+de query novo na URL, o arquivo correto apareceu. Vale como procedimento de
+verificação de produção.
+
+VERIFICADO NO AR, em aba nova e sem cache: nenhum erro de console,
+/theme-init.js carregando, data-theme="dark" aplicado. O bundle publicado
+contém navegação entre anos, atualização de parcelamento, resumo do patch,
+ordenação (com colação pt-BR), modo noturno, loader, conciliação de extrato e
+faturas. NÃO foi feito login em produção para testar as telas: produção não é
+ambiente de teste, e o agente não digita a senha do usuário fora de localhost.
+
+Versão 1.12.1.

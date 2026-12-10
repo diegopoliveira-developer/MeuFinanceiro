@@ -402,11 +402,24 @@ em vez de deixá-la implícita.
 
 ## Pendências abertas nesta mudança (2026-12-10)
 
-- [ ] **DEPLOY PENDENTE — o app no ar está muito atrás do repositório.** Produção não tem
-      ordenação, navegação entre anos, modo noturno, loader de carga, dashboard de cartões,
-      conciliação de extrato nem as credenciais novas. Foi o que levou o usuário a pedir, em
-      10/12, duas funcionalidades que já existiam. O commit foi autorizado em 10/12; o
-      **deploy não** — exige autorização explícita à parte (`Ambientes.md`).
+- [x] **Deploy feito.** ✅ **2026-12-10**, com autorização explícita do usuário. Produção
+      estava muito atrás do repositório — foi o que o levou a pedir duas funcionalidades que já
+      existiam. Publicado em https://meufinanceiro-968d9.web.app. Conferido no ar que o bundle
+      traz navegação entre anos, atualização de parcelamento, ordenação, modo noturno, loader,
+      conciliação de extrato e faturas.
+      O deploy rodou **do WSL** (`firebase deploy --only hosting --project meufinanceiro-968d9`,
+      sem build), porque o login do Firebase está lá; o build é o do Windows. Ver as armadilhas
+      em `Conhecimento.md`.
+- [x] **CSP de produção barrava o script inline do tema.** ✅ **2026-12-10.** Encontrado no
+      console logo após o primeiro deploy: `script-src 'self'` bloqueia inline, e o servidor do
+      Vite não tem CSP, então era invisível em teste local. O script virou
+      `public/theme-init.js`. **Conferido no ar**: carregamento limpo, sem erro de console,
+      `data-theme="dark"` aplicado antes da pintura.
+- [ ] **PUSH PENDENTE — o repositório remoto não tem nenhum destes commits.** `git push` falha
+      com 403: o Git Credential Manager desta máquina está autenticado como **`salveyuri`**, que
+      não tem permissão em `diegopoliveira-developer/MeuFinanceiro`. O `gh` não está instalado.
+      Resolver trocando a credencial (`cmdkey /delete:git:https://github.com` e autenticar de
+      novo) — é ação do usuário, mexe em segredo armazenado.
 - [ ] **Atualização de série: fricção conhecida com valores diferentes.** A linha de comparação
       da modal é a parcela do mês atual, congelada na abertura. Mover o ponto de partida para
       uma parcela de valor diferente e não tocar em nada deixa o botão desabilitado. É o preço

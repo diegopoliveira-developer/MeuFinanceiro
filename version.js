@@ -14,7 +14,7 @@
  * Ordem: cronológica, mais recentes ao FINAL — a mesma convenção de
  * `Contextos/Decisoes.md` e `Contextos/Chat.log`.
  */
-const VERSION = '1.12.0';
+const VERSION = '1.12.1';
 
 const VERSION_HISTORY = [
     {
@@ -202,6 +202,18 @@ const VERSION_HISTORY = [
             'atrasadas caía num mês já passado; as atrasadas seguem escolhíveis. São aplicados ' +
             'só os campos efetivamente alterados, e a tela lista quais são antes de confirmar. ' +
             'Parcela já paga continua intocada.'
+    },
+    {
+        date: '2026-12-10',
+        version: '1.12.1',
+        description:
+            'Correção encontrada no primeiro deploy: a Content Security Policy de produção ' +
+            'barrava o script inline que aplica o tema antes da primeira pintura, de modo que ' +
+            'o modo noturno não era aplicado no carregamento. Funcionava no servidor de ' +
+            'desenvolvimento, que não tem CSP. O script passou a ser um arquivo ' +
+            '(public/theme-init.js), coberto por script-src \'self\' — sem enfraquecer a ' +
+            'política com unsafe-inline nem fixar o hash do bloco, que voltaria a quebrar em ' +
+            'silêncio se o script fosse editado.'
     },
 ];
 
