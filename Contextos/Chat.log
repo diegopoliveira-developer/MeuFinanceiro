@@ -367,3 +367,45 @@ atualização de série, 1.12.0), 6a2cf7e (correção da CSP, 1.12.1) e fac641c
 (completar parcelas truncadas, 1.13.0).
 
 Código e produção agora em dia entre si e com o remoto.
+
+2026-12-10 — Comando "repetir no próximo mês" (1.14.0)
+
+PEDIDO: "Criar um comando no lançamento que já cria ele no próximo mes, com os
+mesmos dados, apenas ainda não pago."
+
+Já existia "Duplicar lançamento", mas ele abre o formulário pré-preenchido no
+MESMO mês. O pedido é outro: criar direto, de um clique, no mês seguinte. Os
+dois foram mantidos, com os títulos ajustados para deixar a diferença clara.
+
+FEITO: botão na linha (ícone de calendário), antes do duplicar. O título diz o
+destino: "Repetir no próximo mês (Jan), com os mesmos dados e ainda não pago".
+
+Escolhas, e por quê:
+  - O mês seguinte vem do ordinal, não de `month + 1`: em dezembro o próximo mês
+    é janeiro do ANO seguinte, e somar 1 daria 12, que não é mês. Mesmo cuidado
+    do resto do trabalho desta semana.
+  - Descarta a ligação com série de parcelas (recurringGroupId,
+    installmentNumber, installmentTotal, indefiniteRecurring) — mesma regra que
+    o Duplicar já seguia. Sem isso, repetir uma parcela criaria um elo falso e
+    corromperia a contagem da série.
+  - Descarta também a marca de "não será pago": copiar adiante algo marcado para
+    não pagar renderia um lançamento inerte, que não é o que o comando serve.
+  - Confirmação passageira na própria linha ("✓ criado em Jan/2027", ~2,6s).
+    Isto não é enfeite: o lançamento nasce num mês fora da tela, então sem
+    retorno visual nada muda à vista e o usuário clicaria de novo achando que
+    falhou, criando dois. O timeout é limpo no unmount.
+
+TESTADO (navegador, instância local, planilha NÃO configurada):
+  - Lançamento PAGO em dez/2026 -> cópia em Jan/2027 (e não Jan/2026), PENDENTE,
+    com categoria, valor e dia de vencimento preservados.
+  - Parcela 1/4 de uma série -> cópia sem rótulo de parcela, lançamento solto; a
+    série seguiu íntegra com 4 parcelas, R$ 360, sem falso aviso de faltantes.
+  - Mês de origem não ganhou cópia nenhuma.
+  - Funciona em ano futuro (2027), com o rótulo acompanhando ("Fev").
+  - Confirmação apareceu e sumiu sozinha.
+  - Console limpo em aba nova (os ERR_CONNECTION_REFUSED vistos antes eram
+    reconexões de HMR de um servidor já encerrado, marcadas "from an earlier
+    page load" — vale lembrar que o buffer do console não limpa na navegação).
+
+Em ano arquivado o comando some junto com Editar e Apagar, por estar sob a mesma
+guarda `isViewingCurrent`. Isso é estrutural, herdado — não foi testado de novo.

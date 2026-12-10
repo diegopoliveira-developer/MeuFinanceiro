@@ -14,7 +14,7 @@
  * Ordem: cronológica, mais recentes ao FINAL — a mesma convenção de
  * `Contextos/Decisoes.md` e `Contextos/Chat.log`.
  */
-const VERSION = '1.13.0';
+const VERSION = '1.14.0';
 
 const VERSION_HISTORY = [
     {
@@ -228,6 +228,18 @@ const VERSION_HISTORY = [
             'usa os campos dela como molde, sem tocar no que já foi pago e sem preencher ' +
             'buraco no meio. Na lista de parcelas de uma série que atravessa a virada do ano, ' +
             'o rótulo passou a mostrar o ano.'
+    },
+    {
+        date: '2026-12-10',
+        version: '1.14.0',
+        description:
+            'Comando "repetir no próximo mês" na linha do lançamento: cria a cópia direto no ' +
+            'mês seguinte, com os mesmos dados e ainda não paga, de um clique. Diferente do ' +
+            '"duplicar", que abre o formulário no mesmo mês para conferência. O mês de destino ' +
+            'vem do ordinal, então em dezembro a cópia nasce em janeiro do ano seguinte. Não ' +
+            'leva a ligação com série de parcelas nem a marca de "não será pago". Como o ' +
+            'lançamento nasce num mês fora da tela, a linha mostra por alguns segundos onde ' +
+            'ele foi criado.'
     },
 ];
 

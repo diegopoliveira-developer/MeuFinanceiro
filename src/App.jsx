@@ -4,7 +4,7 @@
 // Last Modified: 2026-08-16
 // Copyright (c) 2026. All rights reserved.
 
-import React, { useState, useMemo, useCallback } from "react";
+import React, { useState, useMemo, useCallback, useRef, useEffect } from "react";
 import {
   PieChart, Pie, Cell, BarChart, Bar, XAxis, YAxis, CartesianGrid,
   Tooltip, Legend, ResponsiveContainer, LineChart, Line
@@ -17,7 +17,7 @@ import {
   ArrowUpRight, ArrowDownRight, BookOpen, CheckCircle2, Circle, Clock,
   AlertTriangle, Eraser, Info, Repeat, ListOrdered, Infinity as InfinityIcon, Ban, Layers, Search, ClipboardPaste,
   Lock, LogOut, ShieldCheck, Archive, KeyRound, Eye, EyeOff, RefreshCw, ShieldAlert, Target, Copy, Landmark, Menu,
-  Sun, Moon, MonitorSmartphone, ChevronUp, ArrowUpDown, ChevronLeft, Wand2
+  Sun, Moon, MonitorSmartphone, ChevronUp, ArrowUpDown, ChevronLeft, Wand2, CalendarPlus
 } from "lucide-react";
 
 /* =========================================================================
@@ -2351,6 +2351,32 @@ function LancamentosTab({ selectedMonth, setSelectedMonth, transactions, categor
     setModalOpen(true);
   };
 
+  /* Confirmação passageira do "repetir no próximo mês". O lançamento nasce num mês que não
+     está à vista, então sem retorno visual a tela não mudaria em nada: o usuário clicaria de
+     novo achando que falhou, e criaria dois. */
+  const [repeticaoFeita, setRepeticaoFeita] = useState(null);
+  const avisoRepeticao = useRef(null);
+  useEffect(() => () => clearTimeout(avisoRepeticao.current), []);
+
+  /* Cria a cópia já no mês seguinte, em aberto. Diferente do "Duplicar", que abre o formulário
+     para conferência: aqui o pedido é criar direto, de um clique.
+
+     O mês seguinte vem do ordinal, não de `month + 1`: em dezembro o próximo mês é janeiro do
+     ANO seguinte, e somar 1 ao mês daria 12, um mês que não existe.
+
+     Não leva a ligação com série de parcelas nem a marca de "não será pago": repetir uma
+     parcela não cria elo novo com aquela série (mesma regra do Duplicar), e copiar adiante algo
+     marcado para não pagar renderia um lançamento inerte, que não é o que o comando serve. */
+  const handleRepeatNextMonth = (t) => {
+    const corrido = ordinalOf(t.year ?? currentYear, t.month) + 1;
+    const mes = corrido % 12, ano = Math.floor(corrido / 12);
+    const { id, paid, ignored, installmentNumber, installmentTotal, recurringGroupId, indefiniteRecurring, ...rest } = t;
+    addTransaction({ ...rest, month: mes, year: ano, paid: false });
+    setRepeticaoFeita({ id: t.id, rotulo: `${MONTHS[mes]}/${ano}` });
+    clearTimeout(avisoRepeticao.current);
+    avisoRepeticao.current = setTimeout(() => setRepeticaoFeita(null), 2600);
+  };
+
   // Confirma a edição do vencimento feita direto na lista. Escape cancela: o onKeyDown levanta
   // a flag antes do blur, porque o estado do React ainda não teria sido atualizado a tempo.
   const commitDueDay = (t) => {
@@ -2602,7 +2628,16 @@ function LancamentosTab({ selectedMonth, setSelectedMonth, transactions, categor
                         <td className="px-3 py-2.5">
                           {isViewingCurrent && (
                             <div className="flex items-center gap-1 justify-end">
-                              <button onClick={() => handleDuplicate(t)} className="p-1.5 rounded-md btn-ghost" title="Duplicar lançamento"><Copy size={13} color={SLATE} /></button>
+                              {repeticaoFeita?.id === t.id ? (
+                                <span className="px-2 py-1 rounded-md text-[11px] font-medium whitespace-nowrap"
+                                  style={{ background: SAGE_SOFT, color: SAGE }}>✓ criado em {repeticaoFeita.rotulo}</span>
+                              ) : (
+                                <button onClick={() => handleRepeatNextMonth(t)} className="p-1.5 rounded-md btn-ghost"
+                                  title={`Repetir no próximo mês (${MONTHS[(ordinalOf(t.year ?? currentYear, t.month) + 1) % 12]}), com os mesmos dados e ainda não pago`}>
+                                  <CalendarPlus size={13} color={SLATE} />
+                                </button>
+                              )}
+                              <button onClick={() => handleDuplicate(t)} className="p-1.5 rounded-md btn-ghost" title="Duplicar lançamento (abre o formulário, no mesmo mês)"><Copy size={13} color={SLATE} /></button>
                               <button onClick={() => toggleIgnored(t.id)} className="p-1.5 rounded-md btn-ghost"
                                 title={t.ignored ? "Voltar a considerar este lançamento" : "Marcar como \"não será pago\" (fica no histórico, fora das somas)"}>
                                 <Ban size={13} color={t.ignored ? SAGE : SLATE} />

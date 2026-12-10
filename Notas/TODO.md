@@ -424,6 +424,14 @@ em vez de deixá-la implícita.
       parcelas criadas nos meses e anos certos, em aberto, caindo nas faturas corretas do
       cartão na virada do ano. Sem erros de console.
 
+- [x] **Comando "repetir no próximo mês".** ✅ **2026-12-10**, a pedido do usuário: "criar um
+      comando no lançamento que já cria ele no próximo mês, com os mesmos dados, apenas ainda
+      não pago". Botão na linha, ao lado do duplicar. **Testado localmente** (planilha não
+      configurada): cópia de dezembro nasceu em Jan/2027 e não em Jan/2026; origem Paga gerou
+      cópia Pendente; repetir uma parcela 1/4 criou lançamento solto, sem rótulo de parcela, e
+      a série seguiu com 4 parcelas; funciona em ano futuro; confirmação some sozinha; console
+      limpo.
+
 - [x] **Push feito pelo usuário.** ✅ **2026-12-10.** O 403 (`denied to salveyuri`) vinha da
       credencial de outra conta no Git Credential Manager; o usuário resolveu e subiu. Conferido
       por `git ls-remote`: `origin/main` e o `main` local no mesmo commit (`fac641c`), com os

@@ -207,6 +207,14 @@ vale sempre o maior valor entre local e remoto.
 
 ---
 
+- **"Repetir no próximo mês" e "Duplicar" são comandos diferentes, de propósito.** Duplicar
+  abre o formulário pré-preenchido no MESMO mês, para conferência; repetir cria direto no mês
+  seguinte, de um clique, em aberto. Os dois descartam a ligação com série de parcelas.
+- **O próximo mês vem do ordinal, nunca de `month + 1`.** Em dezembro o mês seguinte é janeiro
+  do ANO seguinte; `month + 1` daria 12, que não é mês.
+- **Comando que cria fora do mês visível precisa de retorno visual.** O "repetir" mostra um
+  "✓ criado em Jan/2027" por ~2,6s na própria linha. Sem isso a tela não muda em nada e o
+  usuário clica de novo achando que falhou, criando dois lançamentos.
 - **`missingInstallmentsOf` só olha para o FIM da série.** Continua depois da maior
   `installmentNumber` existente e não preenche buraco no meio — de propósito, para não recriar
   parcela que o usuário apagou. Se um dia aparecer um caso real de buraco no meio, é decisão
