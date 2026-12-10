@@ -424,11 +424,10 @@ em vez de deixá-la implícita.
       parcelas criadas nos meses e anos certos, em aberto, caindo nas faturas corretas do
       cartão na virada do ano. Sem erros de console.
 
-- [ ] **PUSH PENDENTE — o repositório remoto não tem nenhum destes commits.** `git push` falha
-      com 403: o Git Credential Manager desta máquina está autenticado como **`salveyuri`**, que
-      não tem permissão em `diegopoliveira-developer/MeuFinanceiro`. O `gh` não está instalado.
-      Resolver trocando a credencial (`cmdkey /delete:git:https://github.com` e autenticar de
-      novo) — é ação do usuário, mexe em segredo armazenado.
+- [x] **Push feito pelo usuário.** ✅ **2026-12-10.** O 403 (`denied to salveyuri`) vinha da
+      credencial de outra conta no Git Credential Manager; o usuário resolveu e subiu. Conferido
+      por `git ls-remote`: `origin/main` e o `main` local no mesmo commit (`fac641c`), com os
+      três commits do dia (`0c2568f`, `6a2cf7e`, `fac641c`) no remoto.
 - [ ] **Atualização de série: fricção conhecida com valores diferentes.** A linha de comparação
       da modal é a parcela do mês atual, congelada na abertura. Mover o ponto de partida para
       uma parcela de valor diferente e não tocar em nada deixa o botão desabilitado. É o preço

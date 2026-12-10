@@ -357,3 +357,13 @@ dados reais), com duas séries truncadas de propósito:
 
 NÃO publicado: o deploy anterior foi autorizado para aquele pedido, e esta é
 mudança nova. Aguardando autorização à parte.
+
+2026-12-10 — Push destravado
+
+O usuário resolveu a credencial e fez o push. Conferido com `git ls-remote`
+(leitura pura, sem fetch nem pull): origin/main e o main local no mesmo commit,
+fac641c. Os três commits do dia estão no remoto: 0c2568f (navegação entre anos e
+atualização de série, 1.12.0), 6a2cf7e (correção da CSP, 1.12.1) e fac641c
+(completar parcelas truncadas, 1.13.0).
+
+Código e produção agora em dia entre si e com o remoto.
