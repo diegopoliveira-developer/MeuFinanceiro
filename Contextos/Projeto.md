@@ -62,9 +62,10 @@ externa, e ao concluir um marco que altere a seção 6.
 de casa — lançamentos mês a mês, cartões de crédito, financiamentos de veículos, metas e
 relatório anual, com sincronização opcional para uma planilha do Google Sheets.
 
-**Versão atual**: `1.8.0`, declarada em `version.js` na raiz, com o histórico completo
-(data · versão · descrição) exigido por `Basic AI Project Rules.md`. O `package.json` ainda
-declara `1.0.0` — a divergência está registrada em [`../Notas/TODO.md`](../Notas/TODO.md).
+**Versão atual**: `1.10.0`, declarada em `version.js` na raiz — a **fonte da verdade** —, com o
+histórico completo (data · versão · descrição) exigido por `Basic AI Project Rules.md`.
+`package.json` e `package-lock.json` espelham esse número; o procedimento de atualização está
+em [`Ambientes.md`](Ambientes.md), seção 6.
 
 ---
 
@@ -104,7 +105,9 @@ como armazenamento persistente por trás.
 - **Cálculo de impostos, declaração de IR e conversão de moedas.**
 - **Notificações externas (e-mail/push).** Exigiriam um processo rodando 24h — incompatível com
   "sem backend". Notificação do navegador com o app aberto seria compatível, mas não existe.
-- **Edição de anos arquivados.** Só o ano corrente é operável; anos arquivados são leitura.
+- **Edição de anos arquivados.** Anos arquivados (`ano < currentYear`) são somente leitura.
+  O ano corrente e os **futuros**, esses sim, são navegáveis e editáveis — ver `Decisoes.md`,
+  "Ano como eixo de navegação" (2026-12-10).
 - **Roteamento por URL.** Navegação é por estado, sem React Router — não há URLs por tela.
 
 ---

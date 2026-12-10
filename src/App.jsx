@@ -17,7 +17,7 @@ import {
   ArrowUpRight, ArrowDownRight, BookOpen, CheckCircle2, Circle, Clock,
   AlertTriangle, Eraser, Info, Repeat, ListOrdered, Infinity as InfinityIcon, Ban, Layers, Search, ClipboardPaste,
   Lock, LogOut, ShieldCheck, Archive, KeyRound, Eye, EyeOff, RefreshCw, ShieldAlert, Target, Copy, Landmark, Menu,
-  Sun, Moon, MonitorSmartphone
+  Sun, Moon, MonitorSmartphone, ChevronUp, ArrowUpDown, ChevronLeft
 } from "lucide-react";
 
 /* =========================================================================
@@ -234,6 +234,13 @@ async function checkPassword(record, username, password) {
   }
   return (await sha256Hex(`${username.trim()}:${password}`)) === record.hash;
 }
+
+// Ordena (ano, mês) num número só — usado por tudo que compara "daqui pra frente" em séries
+// que atravessam o ano.
+const ordinalOf = (year, month) => year * 12 + month;
+const entryOrdinal = (e) => ordinalOf(e.year ?? REFERENCE_YEAR_DEFAULT, e.month);
+// Numa série que atravessa o ano, "Dezembro" sozinho é ambíguo — o ano entra no rótulo.
+const monthYearLabel = (e, mostrarAno) => `${MONTHS_FULL[e.month]}${mostrarAno ? `/${e.year ?? REFERENCE_YEAR_DEFAULT}` : ""}`;
 
 const dueDateOf = (t) => new Date(t.year || REFERENCE_YEAR_DEFAULT, t.month, t.dueDay || 10);
 
@@ -613,6 +620,10 @@ function Dashboard({ onLogout, authConfig, updateCredentials, verifyCredentials,
   }, [currentYear]);
   const [archivedYears, setArchivedYears] = useState({}); // { [year]: transactions[] }
   const [selectedMonth, setSelectedMonth] = useState(CURRENT_MONTH_IDX);
+  /* Ano que está sendo VISTO/EDITADO. É navegação, e de propósito não altera `currentYear`:
+     o ano corrente segue sendo o ano de trabalho (o que a barra lateral mostra e o que
+     "Arquivar ano" fecha), para um clique de navegação não mudar o estado do sistema. */
+  const [selectedYear, setSelectedYear] = useState(currentYear);
   const [dashboardScope, setDashboardScope] = useState("month"); // "month" | "year"
   const loadStoredSheetConfig = () => {
     try {
@@ -691,13 +702,15 @@ function Dashboard({ onLogout, authConfig, updateCredentials, verifyCredentials,
     pushToSheet({ [sheetKey]: ids.map((id) => ({ ID: id, _delete: true })) });
   };
 
+  // O ano padrão é o que está sendo VISTO: criar um lançamento enquanto se navega em 2027
+  // tem de cair em 2027. Uma entrada que já traga `year` (série que vira o ano) manda.
   const addTransaction = (tx) => {
-    const full = { id: uid(), paid: false, dueDay: 10, year: currentYear, ...tx };
+    const full = { id: uid(), paid: false, dueDay: 10, year: selectedYear, ...tx };
     setTransactions((prev) => [...prev, full]);
     pushToSheet({ Lancamentos: [toSheetRow(full)] });
   };
   const addTransactionSeries = (entries) => {
-    const fulls = entries.map((e) => ({ id: uid(), paid: false, dueDay: 10, year: currentYear, ...e }));
+    const fulls = entries.map((e) => ({ id: uid(), paid: false, dueDay: 10, year: selectedYear, ...e }));
     setTransactions((prev) => [...prev, ...fulls]);
     pushToSheet({ Lancamentos: fulls.map(toSheetRow) });
   };
@@ -732,24 +745,37 @@ function Dashboard({ onLogout, authConfig, updateCredentials, verifyCredentials,
       return next;
     });
   };
+  // Zera o mês DO ANO SELECIONADO — sem o filtro de ano, apagaria o mesmo mês de todos os anos.
   const clearMonthTransactions = (month) => {
     setTransactions((prev) => {
-      const toRemove = prev.filter((t) => t.month === month);
+      const alvo = (t) => t.month === month && (t.year ?? currentYear) === selectedYear;
+      const toRemove = prev.filter(alvo);
       if (toRemove.length) deleteFromSheet("Lancamentos", toRemove.map((t) => t.id));
-      return prev.filter((t) => t.month !== month);
+      return prev.filter((t) => !alvo(t));
     });
   };
-  const endRecurrence = (groupId, fromMonth) => {
+  /* Séries podem atravessar o ano, então "daqui pra frente" não pode ser comparado só pelo
+     mês: a parcela de janeiro/2027 tem month 0 e seria tratada como anterior à de dezembro.
+     As duas funções passam a receber um ORDINAL (ano*12+mês), que ordena corretamente. */
+  const endRecurrence = (groupId, fromOrdinal) => {
     setTransactions((prev) => {
-      const toRemove = prev.filter((t) => t.recurringGroupId === groupId && t.month >= fromMonth && !t.paid);
+      const alvo = (t) => t.recurringGroupId === groupId && entryOrdinal(t) >= fromOrdinal && !t.paid;
+      const toRemove = prev.filter(alvo);
       if (toRemove.length) deleteFromSheet("Lancamentos", toRemove.map((t) => t.id));
       return prev.filter((t) => !toRemove.includes(t));
     });
   };
-  const changeRecurrenceAmount = (groupId, fromMonth, newAmount) => {
+  /* Aplica um conjunto de campos (`patch`) às ocorrências de uma série a partir de um ponto,
+     sem tocar no que já foi pago. Era `changeRecurrenceAmount`, só do valor; virou genérica
+     porque corrigir a categoria de um parcelamento de 12x exigia editar 12 lançamentos um a
+     um. O `patch` traz SÓ os campos que o usuário mudou — mandar o objeto inteiro sobrescreveria
+     com o padrão do formulário campos que ele não pediu para mexer. */
+  const updateRecurrenceFrom = (groupId, fromOrdinal, patch) => {
+    if (!patch || !Object.keys(patch).length) return;
     setTransactions((prev) => {
-      const next = prev.map((t) => (t.recurringGroupId === groupId && t.month >= fromMonth && !t.paid ? { ...t, amount: newAmount } : t));
-      const changed = next.filter((t) => t.recurringGroupId === groupId && t.month >= fromMonth && !t.paid);
+      const alvo = (t) => t.recurringGroupId === groupId && entryOrdinal(t) >= fromOrdinal && !t.paid;
+      const next = prev.map((t) => (alvo(t) ? { ...t, ...patch } : t));
+      const changed = next.filter(alvo);
       if (changed.length) pushToSheet({ Lancamentos: changed.map(toSheetRow) });
       return next;
     });
@@ -761,11 +787,16 @@ function Dashboard({ onLogout, authConfig, updateCredentials, verifyCredentials,
     });
   };
   const archiveCurrentYear = () => {
-    setArchivedYears((prev) => ({ ...prev, [currentYear]: transactions }));
-    if (transactions.length) pushToSheet({ Lancamentos: transactions.map(toSheetRow) });
-    setTransactions([]);
+    // Arquiva SÓ o ano corrente. Os lançamentos de outros anos (o que já foi planejado para o
+    // ano que vem, por exemplo) continuam ativos — antes isso levava tudo junto.
+    const doAno = transactions.filter((t) => (t.year ?? currentYear) === currentYear);
+    const osOutros = transactions.filter((t) => (t.year ?? currentYear) !== currentYear);
+    setArchivedYears((prev) => ({ ...prev, [currentYear]: doAno }));
+    if (doAno.length) pushToSheet({ Lancamentos: doAno.map(toSheetRow) });
+    setTransactions(osOutros);
     const nextYear = currentYear + 1;
     setCurrentYear(nextYear);
+    setSelectedYear(nextYear);
     setSelectedMonth(0);
     // Guarda o ano corrente também na planilha (aba "Config") — é o que permite recuperar
     // qual ano está ativo mesmo se o localStorage deste navegador for limpo por completo.
@@ -892,10 +923,36 @@ function Dashboard({ onLogout, authConfig, updateCredentials, verifyCredentials,
   };
 
   /* ---------- Computations ---------- */
+  /* ---------- Escopo de ano ----------
+     `transactions` passou a guardar TODOS os anos não arquivados, não só o corrente. Por isso
+     existem dois funis, e usar o errado produz número errado em silêncio:
+
+       yearDataset / activeTransactions -> só o ANO SELECIONADO. É a base de toda soma de
+         período (KPIs, gráficos, subtotais, orçamentos, relatório, pendências).
+       activeAllYears -> todos os anos não arquivados. É para o que ATRAVESSA o ano: fatura de
+         cartão (compra de dezembro cai na fatura de janeiro) e séries de parcelas.
+
+     Ano arquivado é somente leitura e vem de `archivedYears`, não de `transactions`. */
+  // Mesmo critério da sincronização: arquivar avança o ano corrente, logo ano anterior ao
+  // corrente é arquivado (somente leitura). Ano corrente e futuros são editáveis.
+  const isArchivedYear = selectedYear < currentYear;
+  const yearDataset = useMemo(
+    () => (isArchivedYear ? (archivedYears[selectedYear] || []) : transactions.filter((t) => (t.year ?? currentYear) === selectedYear)),
+    [isArchivedYear, archivedYears, selectedYear, transactions, currentYear]
+  );
   // Lançamento marcado como "não será pago" continua na lista, mas fica FORA de todo cálculo
-  // financeiro: KPIs, gráficos, subtotais, orçamentos, faturas, relatório e pendências.
-  // Toda soma parte daqui; a lista de lançamentos, essa sim, usa `transactions` inteiro.
-  const activeTransactions = useMemo(() => transactions.filter((t) => !t.ignored), [transactions]);
+  // financeiro. A lista de lançamentos, essa sim, usa o dataset do ano inteiro.
+  const activeTransactions = useMemo(() => yearDataset.filter((t) => !t.ignored), [yearDataset]);
+  const activeAllYears = useMemo(() => transactions.filter((t) => !t.ignored), [transactions]);
+
+  /* Anos que o seletor oferece: os que têm dados, os arquivados, o corrente e o seguinte —
+     este último para dar para planejar o ano que vem antes de existir qualquer lançamento. */
+  const availableYears = useMemo(() => {
+    const anos = new Set([currentYear, currentYear + 1]);
+    transactions.forEach((t) => anos.add(t.year ?? currentYear));
+    Object.keys(archivedYears).forEach((y) => anos.add(Number(y)));
+    return [...anos].sort((a, b) => a - b);
+  }, [transactions, archivedYears, currentYear]);
 
   const monthTotals = useCallback((m) => {
     const inc = activeTransactions.filter((t) => t.month === m && t.type === "income").reduce((s, t) => s + Number(t.amount || 0), 0);
@@ -955,8 +1012,10 @@ function Dashboard({ onLogout, authConfig, updateCredentials, verifyCredentials,
   const cardInvoiceItems = (cardId, m, y) => {
     const card = cards.find((c) => c.id === cardId);
     const year = y ?? currentYear;
-    const ofCard = activeTransactions.filter((t) => t.cardId === cardId);
-    if (!card) return ofCard.filter((t) => t.month === m);
+    /* Global, não do ano selecionado: uma compra de dezembro com fechamento no meio do mês cai
+       na fatura de JANEIRO do ano seguinte — escopar por ano aqui a faria sumir da fatura. */
+    const ofCard = activeAllYears.filter((t) => t.cardId === cardId);
+    if (!card) return ofCard.filter((t) => t.month === m && (t.year ?? currentYear) === year);
     return ofCard.filter((t) => { const p = invoicePeriodFor(card, t); return p.month === m && p.year === year; });
   };
   const cardInvoice = (cardId, m, y) => cardInvoiceItems(cardId, m, y).reduce((s, t) => s + Number(t.amount || 0), 0);
@@ -1151,11 +1210,18 @@ function Dashboard({ onLogout, authConfig, updateCredentials, verifyCredentials,
         bankId: r.BankId || undefined,
         ignored: String(r.Ignorado || "").toLowerCase().startsWith("s") || undefined,
       }));
-      // Separa o que é do ano corrente (editável, vai para "transactions") do que é de anos já
-      // arquivados (só leitura, vai para "archivedYears") — é isso que permite recuperar o
-      // histórico de anos arquivados mesmo depois de limpar os dados do navegador.
-      const remoteCurrentYearTx = remoteTx.filter((t) => t.year === effectiveCurrentYear);
-      const remoteArchivedTx = remoteTx.filter((t) => t.year !== effectiveCurrentYear);
+      /* Separa o que é EDITÁVEL (vai para "transactions") do que é de ano ARQUIVADO (só
+         leitura, vai para "archivedYears" — é isso que permite recuperar o histórico mesmo
+         depois de limpar os dados do navegador).
+
+         O critério é "o ano foi arquivado?", não "é o ano corrente?". Um lançamento de 2027
+         criado por uma compra parcelada em dezembro de 2026 tem de continuar editável; pelo
+         critério antigo ele cairia no arquivo morto e sumiria da operação. */
+      /* O corte é pelo ANO, não pelo que `archivedYears` já tem em memória: num navegador
+         limpo esse mapa está vazio, e um teste baseado nele traria todo o histórico como
+         editável. Arquivar sempre avança o ano corrente, então ano < corrente == arquivado. */
+      const remoteCurrentYearTx = remoteTx.filter((t) => t.year >= effectiveCurrentYear);
+      const remoteArchivedTx = remoteTx.filter((t) => t.year < effectiveCurrentYear);
 
       // 2) Mescla lançamentos: o que só existe aqui vai pra lá; o que só existe lá vem pra cá;
       //    o que existe nos dois fica com os valores da planilha, mas sem perder campos extras
@@ -1407,6 +1473,8 @@ function Dashboard({ onLogout, authConfig, updateCredentials, verifyCredentials,
               selectedMonth={selectedMonth} setSelectedMonth={setSelectedMonth}
               scopeKpis={scopeKpis} expenseByCategory={expenseByCategory} yearSeries={yearSeries}
               cards={cards} vehicles={vehicles} cardInvoice={cardInvoice} currentYear={currentYear}
+              selectedYear={selectedYear} setSelectedYear={setSelectedYear} availableYears={availableYears} archivedYears={archivedYears}
+              allYearsTransactions={activeAllYears}
               categories={categories} transactions={activeTransactions} catById={catById}
               budgets={budgets} setBudget={setBudget} removeBudget={removeBudget}
             />
@@ -1414,25 +1482,28 @@ function Dashboard({ onLogout, authConfig, updateCredentials, verifyCredentials,
           {tab === "lancamentos" && (
             <LancamentosTab
               selectedMonth={selectedMonth} setSelectedMonth={setSelectedMonth}
-              transactions={transactions} categories={categories} cards={cards} vehicles={vehicles} toggleIgnored={toggleIgnored}
+              transactions={yearDataset} categories={categories} cards={cards} vehicles={vehicles} toggleIgnored={toggleIgnored}
               catById={catById} subById={subById}
               addTransaction={addTransaction} updateTransaction={updateTransaction} deleteTransaction={deleteTransaction}
               addTransactionSeries={addTransactionSeries}
               togglePaid={togglePaid} clearMonthTransactions={clearMonthTransactions} currentYear={currentYear}
+              selectedYear={selectedYear} setSelectedYear={setSelectedYear} availableYears={availableYears} isArchivedYear={isArchivedYear}
               archivedYears={archivedYears}
             />
           )}
           {tab === "recorrencias" && (
             <RecorrenciasTab
               transactions={transactions} catById={catById} subById={subById} cards={cards} vehicles={vehicles}
-              togglePaid={togglePaid} endRecurrence={endRecurrence} changeRecurrenceAmount={changeRecurrenceAmount}
-              setTab={setTab} setSelectedMonth={setSelectedMonth} currentYear={currentYear}
+              togglePaid={togglePaid} endRecurrence={endRecurrence} updateRecurrenceFrom={updateRecurrenceFrom}
+              categories={categories}
+              setTab={setTab} setSelectedMonth={setSelectedMonth} setSelectedYear={setSelectedYear} currentYear={currentYear}
             />
           )}
           {tab === "cartoes" && (
             <CartoesTab
               cards={cards} cardInvoiceItems={cardInvoiceItems} catById={catById} subById={subById}
               selectedMonth={selectedMonth} setSelectedMonth={setSelectedMonth} currentYear={currentYear}
+              selectedYear={selectedYear} setSelectedYear={setSelectedYear} availableYears={availableYears} archivedYears={archivedYears}
             />
           )}
           {tab === "categorias" && (
@@ -1443,7 +1514,7 @@ function Dashboard({ onLogout, authConfig, updateCredentials, verifyCredentials,
               vehicles={vehicles} addVehicle={addVehicle} updateVehicle={updateVehicle} deleteVehicle={deleteVehicle}
               cardInvoice={cardInvoice} selectedMonth={selectedMonth}
               transactions={transactions} addTransactionSeries={addTransactionSeries}
-              updateTransaction={updateTransaction} currentYear={currentYear}
+              updateTransaction={updateTransaction} currentYear={currentYear} selectedYear={selectedYear}
               holidays={holidays} addHoliday={addHoliday} removeHoliday={removeHoliday}
             />
           )}
@@ -1452,7 +1523,8 @@ function Dashboard({ onLogout, authConfig, updateCredentials, verifyCredentials,
           )}
           {tab === "relatorio" && (
             <RelatorioTab categories={categories} transactions={activeTransactions} yearTotals={yearTotals} catById={catById}
-              currentYear={currentYear} archivedYears={archivedYears} archiveCurrentYear={archiveCurrentYear} />
+              currentYear={currentYear} archivedYears={archivedYears} archiveCurrentYear={archiveCurrentYear}
+              selectedYear={selectedYear} setSelectedYear={setSelectedYear} availableYears={availableYears} />
           )}
           {tab === "seguranca" && (
             <SegurancaTab
@@ -1867,7 +1939,7 @@ export default function App() {
 /* =========================================================================
    TAB: DASHBOARD
    ========================================================================= */
-function DashboardTab({ dashboardScope, setDashboardScope, selectedMonth, setSelectedMonth, scopeKpis, expenseByCategory, yearSeries, cards, vehicles, cardInvoice, currentYear, categories, transactions, catById, budgets, setBudget, removeBudget }) {
+function DashboardTab({ dashboardScope, setDashboardScope, selectedMonth, setSelectedMonth, scopeKpis, expenseByCategory, yearSeries, cards, vehicles, cardInvoice, currentYear, categories, transactions, catById, budgets, setBudget, removeBudget, selectedYear, setSelectedYear, availableYears, archivedYears, allYearsTransactions }) {
   const [budgetsModalOpen, setBudgetsModalOpen] = useState(false);
   return (
     <div className="fade-up">
@@ -1876,7 +1948,8 @@ function DashboardTab({ dashboardScope, setDashboardScope, selectedMonth, setSel
           <h1 style={{ fontFamily: "'Fraunces', serif", fontSize: 26, fontWeight: 600 }}>Resumo Executivo</h1>
           <p className="text-[13px] mt-1" style={{ color: SLATE }}>Visão consolidada das finanças da família.</p>
         </div>
-        <div className="flex items-center gap-2 flex-wrap">
+        <YearNav selectedYear={selectedYear} setSelectedYear={setSelectedYear} availableYears={availableYears} currentYear={currentYear} archivedYears={archivedYears} />
+          <div className="flex items-center gap-2 flex-wrap">
           <div className="flex rounded-lg overflow-hidden" style={{ border: `1px solid ${LINE}` }}>
             <button onClick={() => setDashboardScope("month")} className="px-3 py-1.5 text-[12.5px] font-medium" style={{ background: dashboardScope === "month" ? INK : PAPER, color: dashboardScope === "month" ? PAPER : INK }}>Mês</button>
             <button onClick={() => setDashboardScope("year")} className="px-3 py-1.5 text-[12.5px] font-medium" style={{ background: dashboardScope === "year" ? INK : PAPER, color: dashboardScope === "year" ? PAPER : INK }}>Ano completo</button>
@@ -1982,7 +2055,10 @@ function DashboardTab({ dashboardScope, setDashboardScope, selectedMonth, setSel
           <div className="flex items-center gap-2 mb-3"><Car size={15} color={SAGE} /><h3 className="text-[13.5px] font-semibold">Financiamentos de Veículos</h3></div>
           <div className="space-y-3">
             {vehicles.map((v) => {
-              const paid = vehiclePaidInstallments(v, transactions);
+              /* Conta no conjunto GLOBAL, não no do ano selecionado: um financiamento
+                 atravessa anos, e contar só o ano em exibição mostraria menos parcelas pagas
+                 aqui do que em Categorias, para o mesmo veículo. */
+              const paid = vehiclePaidInstallments(v, allYearsTransactions);
               const pct = (paid / v.totalInstallments) * 100;
               return (
                 <div key={v.id}>
@@ -2095,6 +2171,71 @@ const STATUS_META = {
   pending: { label: "Pendente", color: SLATE, bg: CHIP_NEUTRAL, icon: Circle },
   ignored: { label: "Não será pago", color: SLATE, bg: CHIP_MUTED, icon: Ban },
 };
+/* ---------- Ordenação da lista de lançamentos ----------
+   Ordenar "Status" em ordem alfabética não diria nada: o que interessa é a urgência. Daí uma
+   ordem explícita, do mais urgente ao que saiu de cena. */
+const STATUS_ORDER = { overdue: 0, soon: 1, pending: 2, paid: 3, ignored: 4 };
+
+// Compara texto respeitando acento e maiúscula/minúscula do português.
+const textoCollator = new Intl.Collator("pt-BR", { sensitivity: "base" });
+
+/* Cabeçalho clicável. O ciclo é crescente -> decrescente -> volta à ordem padrão, para o
+   usuário conseguir desfazer a ordenação sem recarregar a tela.
+   `textAlign` vai por estilo e não por classe: o Tailwind só gera classe que encontra escrita
+   por extenso no código, e `text-${align}` nunca seria gerada. */
+/* Navegação entre anos. Aparece nas telas com recorte de período e é o mesmo estado em
+   todas — mudar o ano em Lançamentos muda também no Dashboard e em Cartões.
+   O ano arquivado é marcado, porque ali a tela fica somente leitura. */
+function YearNav({ selectedYear, setSelectedYear, availableYears, currentYear, archivedYears }) {
+  const anos = availableYears.length ? availableYears : [currentYear];
+  const idx = anos.indexOf(selectedYear);
+  const ir = (passo) => {
+    const alvo = anos[idx + passo];
+    if (alvo !== undefined) setSelectedYear(alvo);
+  };
+  const rotulo = (y) => {
+    if (y < currentYear) return `${y} (arquivado)`;
+    if (y === currentYear) return `${y} (ano atual)`;
+    return String(y);
+  };
+  return (
+    <div className="flex items-center gap-1">
+      <button onClick={() => ir(-1)} disabled={idx <= 0} title="Ano anterior" aria-label="Ano anterior"
+        className="px-1.5 py-1.5 rounded-md btn-ghost disabled:opacity-30" style={{ border: `1px solid ${LINE}`, color: INK }}>
+        <ChevronLeft size={14} />
+      </button>
+      <select value={selectedYear} onChange={(e) => setSelectedYear(Number(e.target.value))}
+        className="px-2 py-1.5 text-[12.5px] rounded-md" style={{ ...inputStyle, minWidth: 128 }} aria-label="Ano">
+        {anos.map((y) => <option key={y} value={y}>{rotulo(y)}</option>)}
+      </select>
+      <button onClick={() => ir(1)} disabled={idx < 0 || idx >= anos.length - 1} title="Próximo ano" aria-label="Próximo ano"
+        className="px-1.5 py-1.5 rounded-md btn-ghost disabled:opacity-30" style={{ border: `1px solid ${LINE}`, color: INK }}>
+        <ChevronRight size={14} />
+      </button>
+    </div>
+  );
+}
+
+function SortableTh({ label, sortKey, sort, onSort, align = "left", className = "px-3 py-2.5" }) {
+  const ativo = sort.key === sortKey;
+  const Icon = !ativo ? ArrowUpDown : sort.dir === "asc" ? ChevronUp : ChevronDown;
+  const proximo = !ativo ? "crescente" : sort.dir === "asc" ? "decrescente" : "ordem padrão";
+  return (
+    <th className={`font-semibold sticky top-0 ${className}`} style={{ color: SLATE, background: SURFACE_ALT, textAlign: align }}>
+      <button
+        onClick={() => onSort(sortKey)}
+        title={`Ordenar por ${label.toLowerCase()} (${proximo})`}
+        aria-label={`Ordenar por ${label.toLowerCase()}`}
+        className="inline-flex items-center gap-1 font-semibold"
+        style={{ color: ativo ? INK : SLATE, cursor: "pointer" }}
+      >
+        {label}
+        <Icon size={12} style={{ opacity: ativo ? 1 : 0.35, flexShrink: 0 }} />
+      </button>
+    </th>
+  );
+}
+
 const STATUS_META_INCOME = { ...STATUS_META, paid: { ...STATUS_META.paid, label: "Recebido" }, pending: { ...STATUS_META.pending, label: "A receber" } };
 
 function StatusChip({ t, onClick }) {
@@ -2112,7 +2253,7 @@ function StatusChip({ t, onClick }) {
   );
 }
 
-function LancamentosTab({ selectedMonth, setSelectedMonth, transactions, categories, cards, vehicles, catById, subById, addTransaction, updateTransaction, deleteTransaction, addTransactionSeries, togglePaid, toggleIgnored, clearMonthTransactions, currentYear, archivedYears }) {
+function LancamentosTab({ selectedMonth, setSelectedMonth, transactions, categories, cards, vehicles, catById, subById, addTransaction, updateTransaction, deleteTransaction, addTransactionSeries, togglePaid, toggleIgnored, clearMonthTransactions, currentYear, selectedYear, setSelectedYear, availableYears, isArchivedYear, archivedYears }) {
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState(null);
   const [duplicateSeed, setDuplicateSeed] = useState(null);
@@ -2122,28 +2263,61 @@ function LancamentosTab({ selectedMonth, setSelectedMonth, transactions, categor
   const cancelDueDayRef = React.useRef(false);
   const [editingAmount, setEditingAmount] = useState(null);
   const cancelAmountRef = React.useRef(false);
+  // Ordenação da tabela: key null = ordem padrão. Ciclo em toggleSort: asc -> desc -> padrão.
+  const [sort, setSort] = useState({ key: null, dir: "asc" });
+  const toggleSort = (key) => setSort((atual) => {
+    if (atual.key !== key) return { key, dir: "asc" };
+    if (atual.dir === "asc") return { key, dir: "desc" };
+    return { key: null, dir: "asc" };
+  });
   const [filterType, setFilterType] = useState("all");
   const [confirmClear, setConfirmClear] = useState(false);
   const [descQuery, setDescQuery] = useState("");
   const [categoryFilter, setCategoryFilter] = useState("all");
   const [statusFilter, setStatusFilter] = useState("all"); // "all" | "paid" | "unpaid"
-  const [selectedYear, setSelectedYear] = useState(currentYear);
   const newButtonRef = React.useRef(null);
 
-  const archivedYearsList = Object.keys(archivedYears || {}).map(Number).sort((a, b) => b - a);
-  const isViewingCurrent = selectedYear === currentYear;
-  const dataset = isViewingCurrent ? transactions : (archivedYears[selectedYear] || []);
+  /* O ano agora é navegação compartilhada (vem do Dashboard) e `transactions` já chega
+     filtrado por ele. `isViewingCurrent` virou "este ano é editável?": todo ano não arquivado
+     é, inclusive os futuros — ano arquivado continua somente leitura. */
+  const dataset = transactions;
+  const isViewingCurrent = !isArchivedYear;
 
   // Busca global: quando há um termo de busca, a pesquisa deixa de ficar restrita ao mês
   // selecionado e passa a cobrir todos os meses do ano em exibição (atual ou arquivado).
   const isGlobalSearch = !!descQuery.trim();
   const allMonthTx = dataset.filter((t) => t.month === selectedMonth);
   const searchSource = isGlobalSearch ? dataset : allMonthTx;
+  /* Ordem padrão (sem ordenação escolhida): receitas antes de despesas, e na busca global o
+     mês vem primeiro. É o comportamento que a tela sempre teve — ordenar por coluna é uma
+     escolha do usuário, não o novo padrão. */
+  const ordemPadrao = (a, b) => (isGlobalSearch && a.month !== b.month ? a.month - b.month : (a.type === b.type ? 0 : a.type === "income" ? -1 : 1));
+
+  const comparadores = {
+    descricao: (a, b) => textoCollator.compare(a.description || "", b.description || ""),
+    mes: (a, b) => a.month - b.month,
+    categoria: (a, b) =>
+      textoCollator.compare(catById(a.categoryId)?.name || "", catById(b.categoryId)?.name || "") ||
+      textoCollator.compare(subById(a.categoryId, a.subId)?.name || "", subById(b.categoryId, b.subId)?.name || ""),
+    // Pelo vencimento EFETIVO: é a data em que a conta é de fato cobrável (fim de semana e
+    // feriado já empurrados), que é o que o usuário enxerga no status.
+    vencimento: (a, b) => effectiveDueDate(a) - effectiveDueDate(b),
+    status: (a, b) => STATUS_ORDER[paymentStatus(a)] - STATUS_ORDER[paymentStatus(b)],
+    valor: (a, b) => Number(a.amount || 0) - Number(b.amount || 0),
+  };
+
   const monthTx = searchSource.filter((t) => filterType === "all" || t.type === filterType)
     .filter((t) => !descQuery.trim() || t.description.toLowerCase().includes(descQuery.trim().toLowerCase()) || (t.notes || "").toLowerCase().includes(descQuery.trim().toLowerCase()))
     .filter((t) => categoryFilter === "all" || t.categoryId === categoryFilter)
     .filter((t) => statusFilter === "all" || (statusFilter === "paid" ? t.paid : !t.paid))
-    .sort((a, b) => (isGlobalSearch && a.month !== b.month ? a.month - b.month : (a.type === b.type ? 0 : a.type === "income" ? -1 : 1)));
+    .sort((a, b) => {
+      const cmp = sort.key && comparadores[sort.key];
+      if (!cmp) return ordemPadrao(a, b);
+      const base = cmp(a, b);
+      if (base !== 0) return sort.dir === "asc" ? base : -base;
+      // Desempate fixo, para a ordem não dançar entre renderizações com valores iguais.
+      return (isGlobalSearch ? a.month - b.month : 0) || textoCollator.compare(a.description || "", b.description || "");
+    });
 
   const hasExtraFilters = descQuery.trim() || categoryFilter !== "all" || statusFilter !== "all";
   const clearExtraFilters = () => { setDescQuery(""); setCategoryFilter("all"); setStatusFilter("all"); };
@@ -2235,12 +2409,8 @@ function LancamentosTab({ selectedMonth, setSelectedMonth, transactions, categor
           <p className="text-[13px] mt-1" style={{ color: SLATE }}>Janeiro a Dezembro — registre entradas e saídas mês a mês.</p>
         </div>
         <div className="flex items-center gap-2 flex-wrap">
-          {archivedYearsList.length > 0 && (
-            <select value={selectedYear} onChange={(e) => setSelectedYear(Number(e.target.value))} className={inputCls} style={{ ...inputStyle, width: 160 }}>
-              <option value={currentYear}>{currentYear} (ano atual)</option>
-              {archivedYearsList.map((y) => <option key={y} value={y}>{y} (arquivado)</option>)}
-            </select>
-          )}
+          <YearNav selectedYear={selectedYear} setSelectedYear={setSelectedYear} availableYears={availableYears}
+            currentYear={currentYear} archivedYears={archivedYears} />
           {isViewingCurrent && (
             <>
               <button onClick={() => setConfirmClear(true)} disabled={!allMonthTx.length}
@@ -2335,12 +2505,12 @@ function LancamentosTab({ selectedMonth, setSelectedMonth, transactions, categor
                 <table className="w-full text-[12.5px]" style={{ minWidth: 640 }}>
                   <thead>
                     <tr style={{ borderBottom: `1px solid ${LINE}`, background: SURFACE_ALT }}>
-                      <th className="text-left font-semibold px-4 py-2.5 sticky top-0" style={{ color: SLATE, background: SURFACE_ALT }}>Descrição</th>
-                      {isGlobalSearch && <th className="text-left font-semibold px-3 py-2.5 sticky top-0" style={{ color: SLATE, background: SURFACE_ALT }}>Mês</th>}
-                      <th className="text-left font-semibold px-3 py-2.5 sticky top-0" style={{ color: SLATE, background: SURFACE_ALT }}>Categoria</th>
-                      <th className="text-center font-semibold px-3 py-2.5 sticky top-0" style={{ color: SLATE, background: SURFACE_ALT }}>Vencimento</th>
-                      <th className="text-center font-semibold px-3 py-2.5 sticky top-0" style={{ color: SLATE, background: SURFACE_ALT }}>Status</th>
-                      <th className="text-right font-semibold px-3 py-2.5 sticky top-0" style={{ color: SLATE, background: SURFACE_ALT }}>Valor</th>
+                      <SortableTh label="Descrição" sortKey="descricao" sort={sort} onSort={toggleSort} className="px-4 py-2.5" />
+                      {isGlobalSearch && <SortableTh label="Mês" sortKey="mes" sort={sort} onSort={toggleSort} />}
+                      <SortableTh label="Categoria" sortKey="categoria" sort={sort} onSort={toggleSort} />
+                      <SortableTh label="Vencimento" sortKey="vencimento" sort={sort} onSort={toggleSort} align="center" />
+                      <SortableTh label="Status" sortKey="status" sort={sort} onSort={toggleSort} align="center" />
+                      <SortableTh label="Valor" sortKey="valor" sort={sort} onSort={toggleSort} align="right" />
                       <th className="px-3 py-2.5 sticky top-0" style={{ background: SURFACE_ALT }}></th>
                     </tr>
                   </thead>
@@ -2482,7 +2652,7 @@ function LancamentosTab({ selectedMonth, setSelectedMonth, transactions, categor
           onClose={() => { setModalOpen(false); setDuplicateSeed(null); }}
           initial={editing}
           duplicateFrom={duplicateSeed}
-          categories={categories} cards={cards} vehicles={vehicles} selectedMonth={selectedMonth} currentYear={currentYear}
+          categories={categories} cards={cards} vehicles={vehicles} selectedMonth={selectedMonth} baseYear={selectedYear}
           onSave={(data) => {
             if (Array.isArray(data)) { addTransactionSeries(data); }
             else if (editing) { updateTransaction(editing.id, data); }
@@ -2495,7 +2665,7 @@ function LancamentosTab({ selectedMonth, setSelectedMonth, transactions, categor
 
       {importModalOpen && (
         <ImportStatementModal
-          categories={categories} transactions={transactions} currentYear={currentYear}
+          categories={categories} transactions={transactions} baseYear={selectedYear}
           addTransactionSeries={addTransactionSeries} updateTransaction={updateTransaction}
           onClose={() => setImportModalOpen(false)}
         />
@@ -2519,7 +2689,7 @@ function LancamentosTab({ selectedMonth, setSelectedMonth, transactions, categor
   );
 }
 
-function TransactionModal({ onClose, onSave, initial, duplicateFrom, categories, cards, vehicles, selectedMonth, currentYear }) {
+function TransactionModal({ onClose, onSave, initial, duplicateFrom, categories, cards, vehicles, selectedMonth, baseYear }) {
   const seed = initial || duplicateFrom || null;
   const [type, setType] = useState(seed?.type || "expense");
   const [month, setMonth] = useState(seed?.month ?? selectedMonth);
@@ -2563,16 +2733,26 @@ function TransactionModal({ onClose, onSave, initial, duplicateFrom, categories,
       const startMonth = Number(month);
       const entries = [];
       if (recurrenceMode === "installments") {
+        /* A série vai até a última parcela, ATRAVESSANDO a virada do ano. Antes havia um
+           `if (m > 11) break`, e uma compra em 12x feita em dezembro criava uma parcela só —
+           as outras onze não existiam em lugar nenhum, nem na planilha. */
         const total = Math.max(2, Math.min(48, Number(installmentsCount) || 2));
         for (let i = 0; i < total; i++) {
-          const m = startMonth + i;
-          if (m > 11) break; // não ultrapassa dezembro de 2026
-          entries.push({ ...base, month: m, installmentNumber: i + 1, installmentTotal: total, recurringGroupId: groupId, paid: i === 0 ? paid : false });
+          const corrido = startMonth + i;
+          entries.push({
+            ...base,
+            month: corrido % 12,
+            year: baseYear + Math.floor(corrido / 12),
+            installmentNumber: i + 1, installmentTotal: total, recurringGroupId: groupId,
+            paid: i === 0 ? paid : false,
+          });
         }
       } else {
+        /* Recorrência fixa continua parando em dezembro do ano em que começa: sem data de
+           término, materializar adiante seria arbitrário. Ao virar o ano ela é estendida. */
         const end = endMode === "indefinite" ? 11 : Math.max(startMonth, Number(endMonth));
         for (let m = startMonth; m <= end; m++) {
-          entries.push({ ...base, month: m, recurringGroupId: groupId, indefiniteRecurring: endMode === "indefinite", paid: m === startMonth ? paid : false });
+          entries.push({ ...base, month: m, year: baseYear, recurringGroupId: groupId, indefiniteRecurring: endMode === "indefinite", paid: m === startMonth ? paid : false });
         }
       }
       onSave(entries);
@@ -2666,7 +2846,7 @@ function TransactionModal({ onClose, onSave, initial, duplicateFrom, categories,
                     ) : (
                       <div className="flex items-start gap-2 text-[11.5px] px-3 py-2.5 rounded-lg" style={{ background: GOLD_SOFT, color: GOLD_INK }}>
                         <InfinityIcon size={14} className="mt-0.5 flex-shrink-0" />
-                        <span>Repete todo mês <b>indefinidamente</b>, sem data para parar — serão criados lançamentos de {MONTHS_FULL[Number(month)]} até Dezembro/{currentYear} e o lançamento fica marcado como recorrente contínuo para os próximos anos.</span>
+                        <span>Repete todo mês <b>indefinidamente</b>, sem data para parar — serão criados lançamentos de {MONTHS_FULL[Number(month)]} até Dezembro/{baseYear} e o lançamento fica marcado como recorrente contínuo para os próximos anos.</span>
                       </div>
                     )}
                   </div>
@@ -2720,7 +2900,7 @@ function parseStatementDate(raw) {
   return null;
 }
 
-function ImportStatementModal({ categories, transactions, currentYear, addTransactionSeries, updateTransaction, onClose }) {
+function ImportStatementModal({ categories, transactions, baseYear, addTransactionSeries, updateTransaction, onClose }) {
   const [step, setStep] = useState("upload"); // "upload" | "preview"
   const [rawText, setRawText] = useState("");
   const [fileName, setFileName] = useState("");
@@ -2742,9 +2922,9 @@ function ImportStatementModal({ categories, transactions, currentYear, addTransa
      indistinguíveis daqui), então a sugestão NUNCA é aplicada sozinha: cada linha mostra a
      ação escolhida e o usuário confirma antes de importar. */
   const candidatesFor = useCallback((row) => transactions.filter((t) =>
-    !t.paid && !t.ignored && t.month === row.month && t.type === row.type &&
+    !t.paid && !t.ignored && t.month === row.month && (t.year ?? baseYear) === row.year && t.type === row.type &&
     Math.abs(Number(t.amount || 0) - row.amount) < 0.01
-  ), [transactions]);
+  ), [transactions, baseYear]);
 
   const handleFile = (e) => {
     const file = e.target.files?.[0];
@@ -2785,7 +2965,11 @@ function ImportStatementModal({ categories, transactions, currentYear, addTransa
       const [defCat, defSub] = type === "income" ? ["extra", "rendimentos"] : bulkCategory.split(":");
       return {
         tempId: "row-" + i, valid: !!d,
-        day: d?.day || 1, month: d?.month ?? 0, description: String(r[mapping.description] || "Importado do extrato").trim(),
+        day: d?.day || 1, month: d?.month ?? 0,
+        // O ano vem da data do extrato. Sem isto, importar um extrato de janeiro enquanto se
+        // navega em outro ano jogaria as linhas no ano errado.
+        year: d?.year || baseYear,
+        description: String(r[mapping.description] || "Importado do extrato").trim(),
         amount: Math.abs(amountRaw), type, bankId: bankId || undefined,
         categoryId: defCat, subId: defSub,
         include: !!d && !isDuplicate, isDuplicate,
@@ -2834,7 +3018,7 @@ function ImportStatementModal({ categories, transactions, currentYear, addTransa
   const confirmImport = () => {
     const included = rows.filter((r) => r.include);
     const toImport = included.filter((r) => r.action !== "link" || !r.matchId).map((r) => ({
-      type: r.type, month: r.month, categoryId: r.categoryId, subId: r.subId,
+      type: r.type, month: r.month, year: r.year, categoryId: r.categoryId, subId: r.subId,
       description: r.description, amount: r.amount, dueDay: Math.min(31, Math.max(1, r.day)),
       bankId: r.bankId, paid: true, // extrato bancário já reflete o que de fato aconteceu na conta
     }));
@@ -2985,8 +3169,15 @@ function ImportStatementModal({ categories, transactions, currentYear, addTransa
   );
 }
 function EndRecurrenceModal({ group, onClose, onConfirm }) {
-  const nextOpenMonth = group.entries.find((e) => !e.paid)?.month ?? group.entries[group.entries.length - 1].month;
-  const [fromMonth, setFromMonth] = useState(nextOpenMonth);
+  /* As opções saem das ocorrências REAIS da série, e o valor de cada uma é o ordinal
+     (ano*12+mês): numa série que atravessa o ano há dois "Dezembro", e um <option> com o mês
+     como valor encerraria o ano errado. */
+  const abertas = group.entries.filter((e) => !e.paid).slice().sort((a, b) => entryOrdinal(a) - entryOrdinal(b));
+  const ultima = group.entries[group.entries.length - 1];
+  const primeiraAberta = abertas[0] || ultima;
+  const [fromOrdinal, setFromOrdinal] = useState(entryOrdinal(primeiraAberta));
+  const anosDaSerie = new Set(group.entries.map((e) => e.year ?? REFERENCE_YEAR_DEFAULT));
+  const mostrarAno = anosDaSerie.size > 1;
   return (
     <Modal title="Encerrar recorrência" onClose={onClose}>
       <div className="space-y-3.5">
@@ -2997,45 +3188,185 @@ function EndRecurrenceModal({ group, onClose, onConfirm }) {
           </p>
         </div>
         <Field label="Encerrar a partir de">
-          <select value={fromMonth} onChange={(e) => setFromMonth(Number(e.target.value))} className={inputCls} style={inputStyle}>
-            {MONTHS_FULL.map((m, i) => <option key={m} value={i} disabled={i < nextOpenMonth}>{m}</option>)}
+          <select value={fromOrdinal} onChange={(e) => setFromOrdinal(Number(e.target.value))} className={inputCls} style={inputStyle}>
+            {abertas.map((e) => <option key={entryOrdinal(e)} value={entryOrdinal(e)}>{monthYearLabel(e, mostrarAno)}</option>)}
           </select>
         </Field>
         <div className="flex justify-end gap-2 pt-2">
           <button onClick={onClose} className="px-4 py-2 rounded-lg text-[13px] font-medium btn-ghost">Cancelar</button>
-          <button onClick={() => { onConfirm(fromMonth); onClose(); }} className="px-4 py-2 rounded-lg text-[13px] font-medium text-white" style={{ background: RUST }}>Encerrar recorrência</button>
+          <button onClick={() => { onConfirm(fromOrdinal); onClose(); }} className="px-4 py-2 rounded-lg text-[13px] font-medium text-white" style={{ background: RUST }}>Encerrar recorrência</button>
         </div>
       </div>
     </Modal>
   );
 }
 
-function ChangeAmountModal({ group, onClose, onConfirm }) {
-  const nextOpenMonth = group.entries.find((e) => !e.paid)?.month ?? group.entries[group.entries.length - 1].month;
-  const [fromMonth, setFromMonth] = useState(nextOpenMonth);
-  const [amount, setAmount] = useState(group.entries[group.entries.length - 1]?.amount ?? "");
+/* Serve às duas seções: recorrência indefinida e parcelamento. O que muda é a linguagem —
+   num parcelamento o usuário raciocina por "parcela 7 de 12", não por "a partir de julho".
+
+   Atualiza VÁRIOS campos, não só o valor: corrigir a categoria de um parcelamento de 12x
+   exigia, antes disso, editar doze lançamentos um por um.
+
+   O patch enviado traz SÓ os campos que diferem do estado atual da série. É o que impede o
+   formulário de sobrescrever, com os próprios valores iniciais, campos que o usuário não
+   tocou — e o resumo em "Vai alterar:" mostra exatamente o que será aplicado, para a conta
+   nunca mudar algo que ele não viu. */
+function UpdateSeriesModal({ group, categories, cards, onClose, onConfirm }) {
+  const ehParcelamento = !!group.installmentTotal;
+  /* As opções são as ocorrências REAIS em aberto, e o valor de cada uma é o ordinal
+     (ano*12+mês): numa série que atravessa o ano há dois "Dezembro", e um <option> com o mês
+     como valor atualizaria o ano errado. */
+  const abertas = group.entries.filter((e) => !e.paid).slice().sort((a, b) => entryOrdinal(a) - entryOrdinal(b));
+  const ultima = group.entries[group.entries.length - 1];
+
+  /* Padrão: o MÊS ATUAL pelo relógio, como pedido — e não a primeira parcela em aberto, que
+     com parcelas atrasadas cairia num mês já passado. Se todas as parcelas em aberto estão
+     atrasadas, não há "atual" possível: usa a primeira em aberto. */
+  const ordinalDeHoje = ordinalOf(TODAY.getFullYear(), TODAY.getMonth());
+  const primeiraAfetada = abertas.find((e) => entryOrdinal(e) >= ordinalDeHoje) || abertas[0] || ultima;
+  const [fromOrdinal, setFromOrdinal] = useState(entryOrdinal(primeiraAfetada));
+
+  // Estado atual da série, do ponto de partida em diante. É contra isto que o patch é diferido.
+  const base = primeiraAfetada || {};
+  const [amount, setAmount] = useState(base.amount ?? "");
+  const [description, setDescription] = useState(base.description || "");
+  const [categoryId, setCategoryId] = useState(base.categoryId || "");
+  const [subId, setSubId] = useState(base.subId || "");
+  const [dueDay, setDueDay] = useState(base.dueDay ?? 10);
+  const [cardId, setCardId] = useState(base.cardId || "");
+
+  const anosDaSerie = new Set(group.entries.map((e) => e.year ?? REFERENCE_YEAR_DEFAULT));
+  const mostrarAno = anosDaSerie.size > 1;
+  const listaCategorias = (base.type === "income" ? categories.income : categories.expense) || [];
+  const catAtual = listaCategorias.find((c) => c.id === categoryId);
+
+  // Mesma regra do resto do app: o tipo define o sinal, o valor é sempre > 0. Uma checagem
+  // por "!valor" aceitaria negativo, que é string truthy — ver Conhecimento.md.
+  const parsed = parseFloat(String(amount).replace(",", "."));
+  const valorValido = Number.isFinite(parsed) && parsed > 0;
+  const diaParsed = Number(dueDay);
+  const diaValido = Number.isInteger(diaParsed) && diaParsed >= 1 && diaParsed <= 31;
+  const descricaoValida = !!description.trim();
+
+  const afetadas = abertas.filter((e) => entryOrdinal(e) >= fromOrdinal);
+
+  /* O patch: só o que mudou de verdade. Categoria e subcategoria andam juntas — uma
+     subcategoria de outra categoria não existe, então trocar a categoria obriga a mandar a
+     subcategoria nova também. */
+  const patch = {};
+  const mudancas = [];
+  if (valorValido && parsed !== Number(base.amount)) { patch.amount = parsed; mudancas.push("valor"); }
+  if (descricaoValida && description.trim() !== (base.description || "")) { patch.description = description.trim(); mudancas.push("descrição"); }
+  if (categoryId && categoryId !== base.categoryId) {
+    patch.categoryId = categoryId; patch.subId = subId || catAtual?.subs[0]?.id || "";
+    mudancas.push("categoria");
+  } else if (subId !== (base.subId || "")) {
+    patch.subId = subId; mudancas.push("subcategoria");
+  }
+  if (diaValido && diaParsed !== Number(base.dueDay ?? 10)) { patch.dueDay = diaParsed; mudancas.push("dia de vencimento"); }
+  if (cardId !== (base.cardId || "")) { patch.cardId = cardId || undefined; mudancas.push(cardId ? "cartão" : "cartão (desvinculado)"); }
+
+  const temErro = !valorValido || !descricaoValida || !diaValido;
+  const podeAplicar = !temErro && mudancas.length > 0 && afetadas.length > 0;
+
+  const rotuloDaOpcao = (entrada) => {
+    const quando = monthYearLabel(entrada, mostrarAno);
+    if (!ehParcelamento || !entrada.installmentNumber) return quando;
+    return `Parcela ${entrada.installmentNumber}/${group.installmentTotal} · ${quando}`;
+  };
+
   return (
-    <Modal title="Alterar valor da recorrência" onClose={onClose}>
+    <Modal title={ehParcelamento ? "Atualizar parcelas em aberto" : "Atualizar recorrência"} onClose={onClose} wide>
       <div className="space-y-3.5">
-        <p className="text-[13px]" style={{ color: SLATE }}>Aplica um novo valor a <b style={{ color: INK }}>{group.description}</b> em diante, sem alterar ocorrências já pagas.</p>
+        <p className="text-[13px]" style={{ color: SLATE }}>
+          Altera <b style={{ color: INK }}>{group.description}</b> do ponto escolhido em diante.
+          {" "}<b style={{ color: INK }}>{ehParcelamento ? "Parcelas já pagas" : "Ocorrências já pagas"} não são alteradas.</b>
+        </p>
+
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <Field label="A partir de">
-            <select value={fromMonth} onChange={(e) => setFromMonth(Number(e.target.value))} className={inputCls} style={inputStyle}>
-              {MONTHS_FULL.map((m, i) => <option key={m} value={i} disabled={i < nextOpenMonth}>{m}</option>)}
+          <Field label={ehParcelamento ? "A partir da parcela" : "A partir de"}>
+            <select value={fromOrdinal} onChange={(e) => setFromOrdinal(Number(e.target.value))} className={inputCls} style={inputStyle}>
+              {abertas.map((e) => <option key={entryOrdinal(e)} value={entryOrdinal(e)}>{rotuloDaOpcao(e)}</option>)}
             </select>
           </Field>
-          <Field label="Novo valor (R$)"><input type="number" step="0.01" value={amount} onChange={(e) => setAmount(e.target.value)} className={inputCls} style={inputStyle} /></Field>
+          <Field label="Valor (R$)">
+            <input type="number" step="0.01" min="0.01" value={amount} onChange={(e) => setAmount(e.target.value)} className={inputCls}
+              style={{ ...inputStyle, border: `1px solid ${amount === "" || valorValido ? LINE : RUST}` }} />
+          </Field>
+          <Field label="Descrição">
+            <input value={description} onChange={(e) => setDescription(e.target.value)} className={inputCls}
+              style={{ ...inputStyle, border: `1px solid ${descricaoValida ? LINE : RUST}` }} />
+          </Field>
+          <Field label="Dia de vencimento">
+            <input type="number" min="1" max="31" value={dueDay} onChange={(e) => setDueDay(e.target.value)} className={inputCls}
+              style={{ ...inputStyle, border: `1px solid ${diaValido ? LINE : RUST}` }} />
+          </Field>
+          <Field label="Categoria">
+            <select value={categoryId} className={inputCls} style={inputStyle}
+              onChange={(e) => {
+                setCategoryId(e.target.value);
+                // Subcategoria da categoria anterior não existe na nova — reseta para a primeira.
+                const c = listaCategorias.find((x) => x.id === e.target.value);
+                setSubId(c?.subs[0]?.id || "");
+              }}>
+              {listaCategorias.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+            </select>
+          </Field>
+          <Field label="Subcategoria">
+            <select value={subId} onChange={(e) => setSubId(e.target.value)} className={inputCls} style={inputStyle}>
+              {(catAtual?.subs || []).map((sub) => <option key={sub.id} value={sub.id}>{sub.name}</option>)}
+            </select>
+          </Field>
+          {base.type !== "income" && (
+            <Field label="Cartão vinculado">
+              <select value={cardId} onChange={(e) => setCardId(e.target.value)} className={inputCls} style={inputStyle}>
+                <option value="">Nenhum</option>
+                {cards.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+              </select>
+            </Field>
+          )}
         </div>
+
+        {temErro && (
+          <div className="text-[12px]" style={{ color: RUST }}>
+            {!valorValido && "Informe um valor maior que zero. "}
+            {!descricaoValida && "A descrição não pode ficar vazia. "}
+            {!diaValido && "O dia de vencimento vai de 1 a 31."}
+          </div>
+        )}
+
+        {/* Veículo fica de fora de propósito: o vínculo é administrado pelo módulo de veículos,
+            que conta as parcelas pagas a partir dele. Mexer aqui bagunçaria aquele contador. */}
+        <div className="text-[12px] px-3 py-2.5 rounded-lg" style={{ background: SURFACE_ALT, color: SLATE }}>
+          {afetadas.length === 0
+            ? (ehParcelamento ? "Nenhuma parcela em aberto a partir daí — nada será alterado." : "Nenhuma ocorrência em aberto a partir daí — nada será alterado.")
+            : <>
+                Serão atualizadas <b style={{ color: INK }}>{afetadas.length}</b>{" "}
+                {ehParcelamento ? (afetadas.length === 1 ? "parcela" : "parcelas") : (afetadas.length === 1 ? "ocorrência" : "ocorrências")}
+                {" "}(de {monthYearLabel(afetadas[0], mostrarAno)} a {monthYearLabel(afetadas[afetadas.length - 1], mostrarAno)}).
+                {mudancas.length > 0
+                  ? <><br />Vai alterar: <b style={{ color: INK }}>{mudancas.join(", ")}</b>.
+                      {patch.amount !== undefined && <> Novo total das atualizadas: {brl(afetadas.length * parsed)}.</>}</>
+                  : <><br />Nenhum campo foi alterado ainda.</>}
+              </>}
+        </div>
+
         <div className="flex justify-end gap-2 pt-2">
           <button onClick={onClose} className="px-4 py-2 rounded-lg text-[13px] font-medium btn-ghost">Cancelar</button>
-          <button onClick={() => { if (amount) { onConfirm(fromMonth, parseFloat(amount)); onClose(); } }} className="btn-primary px-4 py-2 rounded-lg text-[13px] font-medium">Aplicar novo valor</button>
+          <button
+            onClick={() => { if (podeAplicar) { onConfirm(fromOrdinal, patch); onClose(); } }}
+            disabled={!podeAplicar}
+            className="btn-primary px-4 py-2 rounded-lg text-[13px] font-medium disabled:opacity-40"
+          >
+            Aplicar alterações
+          </button>
         </div>
       </div>
     </Modal>
   );
 }
 
-function InstallmentGroupCard({ group, catById, subById, togglePaid, expanded, onToggleExpand, setTab, setSelectedMonth }) {
+function InstallmentGroupCard({ group, catById, subById, togglePaid, expanded, onToggleExpand, onUpdateSeries, setTab, setSelectedMonth }) {
   const pct = Math.min(100, (group.paidCount / group.installmentTotal) * 100);
   return (
     <div className="ledger-card" style={{ background: PAPER }}>
@@ -3055,18 +3386,27 @@ function InstallmentGroupCard({ group, catById, subById, togglePaid, expanded, o
         <div className="text-right flex-shrink-0">
           <div className="text-[15px] font-semibold" style={{ fontFamily: "'JetBrains Mono', monospace", color: group.type === "income" ? SAGE : RUST }}>{brl(group.unitAmount)}<span className="text-[11px] font-normal" style={{ color: SLATE }}>/mês</span></div>
           <div className="text-[11px]" style={{ color: SLATE }}>total {brl(group.totalValue)}</div>
+          {group.mixedAmounts && <div className="text-[10.5px] mt-0.5" style={{ color: GOLD_INK }}>parcelas com valores diferentes</div>}
         </div>
       </div>
 
       <div className="flex items-center justify-between text-[11.5px] mb-1" style={{ color: SLATE }}>
         <span>{group.paidCount} de {group.installmentTotal} parcelas pagas</span>
-        <span>restam {brl(group.remaining * group.unitAmount)}</span>
+        <span>restam {brl(group.remainingValue)}</span>
       </div>
       <div className="h-1.5 rounded-full mb-3" style={{ background: TRACK }}><div className="h-1.5 rounded-full" style={{ width: `${pct}%`, background: group.completed ? SAGE : GOLD }} /></div>
 
-      <button onClick={onToggleExpand} className="flex items-center gap-1 text-[12px] font-medium" style={{ color: SAGE }}>
-        {expanded ? <ChevronDown size={13} /> : <ChevronRight size={13} />} {expanded ? "Ocultar parcelas" : "Ver todas as parcelas"}
-      </button>
+      <div className="flex items-center justify-between gap-2 flex-wrap">
+        <button onClick={onToggleExpand} className="flex items-center gap-1 text-[12px] font-medium" style={{ color: SAGE }}>
+          {expanded ? <ChevronDown size={13} /> : <ChevronRight size={13} />} {expanded ? "Ocultar parcelas" : "Ver todas as parcelas"}
+        </button>
+        {/* Só faz sentido com parcela em aberto: o que já foi pago nunca é alterado. */}
+        {!group.completed && (
+          <button onClick={onUpdateSeries} className="flex items-center gap-1.5 px-3 py-1.5 rounded-md text-[12px] font-medium btn-ghost" style={{ border: `1px solid ${LINE}`, color: SAGE }}>
+            <Pencil size={12.5} /> Atualizar parcelas em aberto
+          </button>
+        )}
+      </div>
 
       {expanded && (
         <div className="mt-2.5 space-y-1 max-h-56 overflow-y-auto pr-1">
@@ -3082,7 +3422,7 @@ function InstallmentGroupCard({ group, catById, subById, togglePaid, expanded, o
                 <div className="flex items-center gap-2">
                   <span style={{ fontFamily: "'JetBrains Mono', monospace" }}>{brl(e.amount)}</span>
                   <StatusChip t={e} onClick={() => togglePaid(e.id)} />
-                  <button onClick={() => { setTab("lancamentos"); setSelectedMonth(e.month); }} className="p-1 rounded-md btn-ghost" title="Ver no mês"><Calendar size={12} color={SLATE} /></button>
+                  <button onClick={() => { setTab("lancamentos"); setSelectedYear(e.year ?? currentYear); setSelectedMonth(e.month); }} className="p-1 rounded-md btn-ghost" title="Ver no mês"><Calendar size={12} color={SLATE} /></button>
                 </div>
               </div>
             );
@@ -3093,7 +3433,7 @@ function InstallmentGroupCard({ group, catById, subById, togglePaid, expanded, o
   );
 }
 
-function IndefiniteGroupCard({ group, catById, subById, togglePaid, onEnd, onChangeAmount, setTab, setSelectedMonth }) {
+function IndefiniteGroupCard({ group, catById, subById, togglePaid, onEnd, onUpdateSeries, setTab, setSelectedMonth }) {
   const active = group.lastMonth === 11;
   return (
     <div className="ledger-card" style={{ background: PAPER }}>
@@ -3129,7 +3469,7 @@ function IndefiniteGroupCard({ group, catById, subById, togglePaid, onEnd, onCha
 
       {active ? (
         <div className="flex flex-wrap gap-2">
-          <button onClick={onChangeAmount} className="flex items-center gap-1.5 px-3 py-1.5 rounded-md text-[12px] font-medium btn-ghost" style={{ border: `1px solid ${LINE}`, color: SAGE }}><Pencil size={12.5} /> Alterar valor dali pra frente</button>
+          <button onClick={onUpdateSeries} className="flex items-center gap-1.5 px-3 py-1.5 rounded-md text-[12px] font-medium btn-ghost" style={{ border: `1px solid ${LINE}`, color: SAGE }}><Pencil size={12.5} /> Atualizar dali pra frente</button>
           <button onClick={onEnd} className="flex items-center gap-1.5 px-3 py-1.5 rounded-md text-[12px] font-medium btn-ghost" style={{ border: `1px solid ${LINE}`, color: RUST }}><Ban size={12.5} /> Encerrar recorrência</button>
         </div>
       ) : (
@@ -3139,26 +3479,34 @@ function IndefiniteGroupCard({ group, catById, subById, togglePaid, onEnd, onCha
   );
 }
 
-function RecorrenciasTab({ transactions, catById, subById, cards, vehicles, togglePaid, endRecurrence, changeRecurrenceAmount, setTab, setSelectedMonth, currentYear }) {
+function RecorrenciasTab({ transactions, categories, catById, subById, cards, vehicles, togglePaid, endRecurrence, updateRecurrenceFrom, setTab, setSelectedMonth, setSelectedYear, currentYear }) {
   const [section, setSection] = useState("parcelamentos");
   const [installmentFilter, setInstallmentFilter] = useState("active");
   const [expandedGroups, setExpandedGroups] = useState({});
   const [endModalGroup, setEndModalGroup] = useState(null);
-  const [amountModalGroup, setAmountModalGroup] = useState(null);
+  const [updateModalGroup, setAmountModalGroup] = useState(null);
 
   const [nameQuery, setNameQuery] = useState("");
   const [monthFilter, setMonthFilter] = useState("all");
   const [yearFilter, setYearFilter] = useState("all");
-  const availableYears = [currentYear];
+  /* Esta tela mostra as séries INTEIRAS, atravessando a virada do ano: uma compra em 12x feita
+     em dezembro tem parcelas em dois anos, e cortar por ano esconderia metade dela. Por isso
+     recebe todos os anos não arquivados, e o filtro de ano é só um filtro. */
+  const availableYears = useMemo(() => {
+    const anos = new Set([currentYear]);
+    transactions.forEach((t) => { if (t.year) anos.add(t.year); });
+    return [...anos].sort((a, b) => a - b);
+  }, [transactions, currentYear]);
   const hasActiveFilters = nameQuery.trim() || monthFilter !== "all" || yearFilter !== "all";
   const clearFilters = () => { setNameQuery(""); setMonthFilter("all"); setYearFilter("all"); };
 
   const matchesFilters = useCallback((g) => {
     if (nameQuery.trim() && !g.description.toLowerCase().includes(nameQuery.trim().toLowerCase())) return false;
     if (monthFilter !== "all" && !g.entries.some((e) => e.month === Number(monthFilter))) return false;
-    if (yearFilter !== "all" && Number(yearFilter) !== currentYear) return false;
+    // Antes isto comparava com o ano corrente e, com qualquer ano escolhido, não filtrava nada.
+    if (yearFilter !== "all" && !g.entries.some((e) => (e.year ?? currentYear) === Number(yearFilter))) return false;
     return true;
-  }, [nameQuery, monthFilter, yearFilter]);
+  }, [nameQuery, monthFilter, yearFilter, currentYear]);
 
   const installmentGroups = useMemo(() => {
     const map = {};
@@ -3168,11 +3516,26 @@ function RecorrenciasTab({ transactions, catById, subById, cards, vehicles, togg
       map[key].entries.push(t);
     });
     return Object.values(map).map((g) => {
-      g.entries.sort((a, b) => a.installmentNumber - b.installmentNumber);
+      g.entries.sort((a, b) => (a.installmentNumber - b.installmentNumber) || (entryOrdinal(a) - entryOrdinal(b)));
       g.paidCount = g.entries.filter((e) => e.paid).length;
-      g.unitAmount = g.entries[0]?.amount || 0;
-      g.totalValue = g.installmentTotal * g.unitAmount;
+      /* `unitAmount` é o valor EM VIGOR daqui pra frente — o da próxima parcela em aberto, não
+         o da primeira. Depois de alterar o valor das parcelas restantes, usar a primeira (já
+         paga, no valor antigo) mostraria um número que não vale mais para nada. */
+      g.unitAmount = (g.entries.find((e) => !e.paid) || g.entries[0])?.amount || 0;
+      g.mixedAmounts = new Set(g.entries.map((e) => Number(e.amount || 0))).size > 1;
+      /* Total = soma real das parcelas que existem + projeção das que ainda não foram criadas.
+         Séries novas nascem completas (atravessam o ano), mas séries criadas antes disso ficaram
+         truncadas em dezembro — a projeção é o que mantém o total certo para elas.
+         Antes era `installmentTotal × valor da primeira`, que passa a mentir assim que as
+         parcelas deixam de ter todas o mesmo valor. */
+      g.totalValue = g.entries.reduce((soma, e) => soma + Number(e.amount || 0), 0)
+        + Math.max(0, g.installmentTotal - g.entries.length) * g.unitAmount;
       g.remaining = g.installmentTotal - g.paidCount;
+      /* Quanto falta pagar, pela soma REAL das parcelas em aberto (+ projeção das que ainda não
+         existem). `remaining × unitAmount` mentia quando as parcelas têm valores diferentes:
+         multiplicava tudo pelo valor da próxima em aberto. */
+      g.remainingValue = g.entries.filter((e) => !e.paid).reduce((soma, e) => soma + Number(e.amount || 0), 0)
+        + Math.max(0, g.installmentTotal - g.entries.length) * g.unitAmount;
       g.completed = g.paidCount >= g.installmentTotal;
       return g;
     }).sort((a, b) => (a.completed === b.completed ? a.description.localeCompare(b.description) : a.completed - b.completed));
@@ -3249,6 +3612,7 @@ function RecorrenciasTab({ transactions, catById, subById, cards, vehicles, togg
             <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
               {visibleInstallments.map((g) => (
                 <InstallmentGroupCard key={g.groupId} group={g} catById={catById} subById={subById} togglePaid={togglePaid}
+                  onUpdateSeries={() => setAmountModalGroup(g)}
                   expanded={!!expandedGroups[g.groupId]} onToggleExpand={() => setExpandedGroups((s) => ({ ...s, [g.groupId]: !s[g.groupId] }))}
                   setTab={setTab} setSelectedMonth={setSelectedMonth} />
               ))}
@@ -3263,7 +3627,7 @@ function RecorrenciasTab({ transactions, catById, subById, cards, vehicles, togg
             <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
               {visibleIndefinite.map((g) => (
                 <IndefiniteGroupCard key={g.groupId} group={g} catById={catById} subById={subById} togglePaid={togglePaid}
-                  onEnd={() => setEndModalGroup(g)} onChangeAmount={() => setAmountModalGroup(g)}
+                  onEnd={() => setEndModalGroup(g)} onUpdateSeries={() => setAmountModalGroup(g)}
                   setTab={setTab} setSelectedMonth={setSelectedMonth} />
               ))}
             </div>
@@ -3271,8 +3635,10 @@ function RecorrenciasTab({ transactions, catById, subById, cards, vehicles, togg
         </>
       )}
 
-      {endModalGroup && <EndRecurrenceModal group={endModalGroup} onClose={() => setEndModalGroup(null)} onConfirm={(fromMonth) => endRecurrence(endModalGroup.groupId, fromMonth)} />}
-      {amountModalGroup && <ChangeAmountModal group={amountModalGroup} onClose={() => setAmountModalGroup(null)} onConfirm={(fromMonth, amount) => changeRecurrenceAmount(amountModalGroup.groupId, fromMonth, amount)} />}
+      {endModalGroup && <EndRecurrenceModal group={endModalGroup} onClose={() => setEndModalGroup(null)} onConfirm={(fromOrdinal) => endRecurrence(endModalGroup.groupId, fromOrdinal)} />}
+      {updateModalGroup && <UpdateSeriesModal group={updateModalGroup} categories={categories} cards={cards}
+        onClose={() => setAmountModalGroup(null)}
+        onConfirm={(fromOrdinal, patch) => updateRecurrenceFrom(updateModalGroup.groupId, fromOrdinal, patch)} />}
     </div>
   );
 }
@@ -3341,11 +3707,11 @@ const invoiceTierMeta = {
 };
 const invoiceTier = (pct) => (pct > 100 ? "over" : pct >= 100 ? "full" : pct >= 90 ? "high" : pct >= 80 ? "warn" : "ok");
 
-function CartoesTab({ cards, cardInvoiceItems, catById, subById, selectedMonth, setSelectedMonth, currentYear }) {
+function CartoesTab({ cards, cardInvoiceItems, catById, subById, selectedMonth, setSelectedMonth, currentYear, selectedYear, setSelectedYear, availableYears, archivedYears }) {
   const [cardId, setCardId] = useState(cards[0]?.id || "");
   const card = cards.find((c) => c.id === cardId) || cards[0];
 
-  const items = useMemo(() => (card ? cardInvoiceItems(card.id, selectedMonth, currentYear) : []), [card, cardInvoiceItems, selectedMonth, currentYear]);
+  const items = useMemo(() => (card ? cardInvoiceItems(card.id, selectedMonth, selectedYear) : []), [card, cardInvoiceItems, selectedMonth, selectedYear]);
   const total = items.reduce((s, t) => s + Number(t.amount || 0), 0);
   const pct = card?.limit ? (total / card.limit) * 100 : 0;
   const tier = invoiceTierMeta[invoiceTier(pct)];
@@ -3353,8 +3719,8 @@ function CartoesTab({ cards, cardInvoiceItems, catById, subById, selectedMonth, 
   // Fatura de cada mês do ano, para o gráfico de evolução.
   const porMes = useMemo(() => (card ? MONTHS.map((label, i) => ({
     month: label,
-    Fatura: Math.round(cardInvoiceItems(card.id, i, currentYear).reduce((s, t) => s + Number(t.amount || 0), 0)),
-  })) : []), [card, cardInvoiceItems, currentYear]);
+    Fatura: Math.round(cardInvoiceItems(card.id, i, selectedYear).reduce((s, t) => s + Number(t.amount || 0), 0)),
+  })) : []), [card, cardInvoiceItems, selectedYear]);
 
   const mesesComFatura = porMes.filter((m) => m.Fatura > 0);
   const media = mesesComFatura.length ? mesesComFatura.reduce((s, m) => s + m.Fatura, 0) / mesesComFatura.length : 0;
@@ -3411,7 +3777,8 @@ function CartoesTab({ cards, cardInvoiceItems, catById, subById, selectedMonth, 
         })}
       </div>
 
-      {/* Seletor de mês */}
+      {/* Seletor de ano e de mês */}
+      <div className="mb-2"><YearNav selectedYear={selectedYear} setSelectedYear={setSelectedYear} availableYears={availableYears} currentYear={currentYear} archivedYears={archivedYears} /></div>
       <div className="flex flex-wrap gap-1.5 mb-5">
         {MONTHS.map((m, i) => (
           <button key={m} onClick={() => setSelectedMonth(i)} className="chip px-3 py-1.5 rounded-full text-[12.5px] font-medium whitespace-nowrap"
@@ -3450,7 +3817,7 @@ function CartoesTab({ cards, cardInvoiceItems, catById, subById, selectedMonth, 
 
       <div className="grid grid-cols-1 lg:grid-cols-5 gap-4 mb-4">
         <div className="lg:col-span-3 ledger-card" style={{ background: PAPER }}>
-          <div className="flex items-center gap-2 mb-1"><TrendingUp size={15} color={SAGE} /><h3 className="text-[13.5px] font-semibold">Fatura mês a mês — {currentYear}</h3></div>
+          <div className="flex items-center gap-2 mb-1"><TrendingUp size={15} color={SAGE} /><h3 className="text-[13.5px] font-semibold">Fatura mês a mês — {selectedYear}</h3></div>
           <p className="text-[11.5px] mb-3" style={{ color: SLATE }}>Cada barra é a fatura fechada daquele mês, pelo ciclo real do cartão.</p>
           <ResponsiveContainer width="100%" height={230}>
             <BarChart data={porMes} barGap={4}>
@@ -3596,7 +3963,7 @@ function HolidaysCard({ holidays, addHoliday, removeHoliday, currentYear }) {
   );
 }
 
-function CategoriasTab({ categories, addCategory, deleteCategory, addSubcategory, deleteSubcategory, cards, addCard, updateCard, deleteCard, vehicles, addVehicle, updateVehicle, deleteVehicle, cardInvoice, selectedMonth, transactions, addTransactionSeries, updateTransaction, currentYear, holidays, addHoliday, removeHoliday }) {
+function CategoriasTab({ categories, addCategory, deleteCategory, addSubcategory, deleteSubcategory, cards, addCard, updateCard, deleteCard, vehicles, addVehicle, updateVehicle, deleteVehicle, cardInvoice, selectedMonth, transactions, addTransactionSeries, updateTransaction, currentYear, selectedYear, holidays, addHoliday, removeHoliday }) {
   const [cardModal, setCardModal] = useState(null);
   const [vehicleModal, setVehicleModal] = useState(null);
   const [installmentsFor, setInstallmentsFor] = useState(null);
@@ -3698,7 +4065,7 @@ function CategoriasTab({ categories, addCategory, deleteCategory, addSubcategory
       {installmentsFor && (
         <VehicleInstallmentsModal
           vehicle={installmentsFor} transactions={transactions} categories={categories}
-          selectedMonth={selectedMonth} currentYear={currentYear}
+          selectedMonth={selectedMonth} baseYear={selectedYear}
           onConfirm={applyInstallments} onClose={() => setInstallmentsFor(null)}
         />
       )}
@@ -3775,7 +4142,7 @@ function VehicleModal({ initial, onClose, onSave }) {
    ========================================================================= */
 const vehicleGroupId = (vehicleId) => `veh_${vehicleId}`;
 
-function VehicleInstallmentsModal({ vehicle, transactions, categories, selectedMonth, currentYear, onConfirm, onClose }) {
+function VehicleInstallmentsModal({ vehicle, transactions, categories, selectedMonth, baseYear, onConfirm, onClose }) {
   const totalInstallments = Number(vehicle.totalInstallments) || 0;
   // Derivado, não o campo do cadastro: parcela já marcada como paga na lista não deve reaparecer
   // aqui como "em aberto".
@@ -3790,22 +4157,22 @@ function VehicleInstallmentsModal({ vehicle, transactions, categories, selectedM
   const [startMonth, setStartMonth] = useState(selectedMonth);
   const [dueDay, setDueDay] = useState(10);
 
-  // Parcelas que cabem no ano corrente. Mesmo critério já usado no lançamento parcelado:
-  // a série não ultrapassa dezembro — o resto entra no ano seguinte, depois de arquivar.
+  /* Todas as parcelas em aberto, atravessando a virada do ano — antes a série parava em
+     dezembro e as parcelas seguintes não eram geradas em lugar nenhum. Cada slot carrega o
+     ano a que pertence. */
   const slots = useMemo(() => {
     const out = [];
     for (let i = 0; i < openCount; i++) {
-      const month = Number(startMonth) + i;
-      if (month > 11) break;
-      out.push({ number: paidInstallments + 1 + i, month });
+      const corrido = Number(startMonth) + i;
+      out.push({ number: paidInstallments + 1 + i, month: corrido % 12, year: baseYear + Math.floor(corrido / 12) });
     }
     return out;
-  }, [openCount, startMonth, paidInstallments]);
+  }, [openCount, startMonth, paidInstallments, baseYear]);
 
   // Candidatos a vínculo: despesa do mesmo mês, sem cartão e ainda sem outro veículo.
-  const candidatesFor = useCallback((month) => transactions.filter((t) =>
-    t.month === month && t.type === "expense" && !t.cardId && !t.ignored && (!t.vehicleId || t.vehicleId === vehicle.id)
-  ), [transactions, vehicle.id]);
+  const candidatesFor = useCallback((month, year) => transactions.filter((t) =>
+    t.month === month && (t.year ?? baseYear) === year && t.type === "expense" && !t.cardId && !t.ignored && (!t.vehicleId || t.vehicleId === vehicle.id)
+  ), [transactions, vehicle.id, baseYear]);
 
   // Sugestão automática: se existe um lançamento no mês com exatamente o valor da parcela,
   // a linha já nasce como "vincular" apontando para ele. Caso contrário, "gerar".
@@ -3813,7 +4180,7 @@ function VehicleInstallmentsModal({ vehicle, transactions, categories, selectedM
     const used = new Set();
     const next = {};
     slots.forEach((slot) => {
-      const match = candidatesFor(slot.month).find((t) => !used.has(t.id) && Math.abs(Number(t.amount || 0) - installmentValue) < 0.01);
+      const match = candidatesFor(slot.month, slot.year).find((t) => !used.has(t.id) && Math.abs(Number(t.amount || 0) - installmentValue) < 0.01);
       if (match) { used.add(match.id); next[slot.number] = { mode: "link", txId: match.id }; }
       else next[slot.number] = { mode: "create", txId: "" };
     });
@@ -3843,7 +4210,7 @@ function VehicleInstallmentsModal({ vehicle, transactions, categories, selectedM
           amount: installmentValue, vehicleId: vehicle.id, month: slot.month,
           dueDay: Math.min(31, Math.max(1, Number(dueDay) || 10)), paid: false,
           installmentNumber: slot.number, installmentTotal: totalInstallments,
-          recurringGroupId: groupId, year: currentYear,
+          recurringGroupId: groupId, year: slot.year,
         });
       } else if (action.mode === "link" && action.txId) {
         toLink.push({ id: action.txId, patch: {
@@ -3863,7 +4230,7 @@ function VehicleInstallmentsModal({ vehicle, transactions, categories, selectedM
         <div className="space-y-3.5">
           <div className="text-[12.5px] px-3 py-2.5 rounded-lg" style={{ background: GOLD_SOFT, color: GOLD_INK, fontFamily: "Inter, sans-serif" }}>
             <b>{openCount}</b> parcela{openCount === 1 ? "" : "s"} em aberto de {brl(installmentValue)}
-            {slots.length < openCount && <> · só as <b>{slots.length}</b> que cabem em {currentYear} aparecem aqui; as demais entram no ano seguinte.</>}
+            {new Set(slots.map((s) => s.year)).size > 1 && <> · a série atravessa a virada do ano.</>}
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -3891,7 +4258,7 @@ function VehicleInstallmentsModal({ vehicle, transactions, categories, selectedM
             {slots.map((slot) => {
               const action = actions[slot.number] || { mode: "create", txId: "" };
               const takenIds = new Set(slots.filter((s) => s.number !== slot.number && actions[s.number]?.mode === "link").map((s) => actions[s.number].txId).filter(Boolean));
-              const candidates = candidatesFor(slot.month).filter((t) => !takenIds.has(t.id));
+              const candidates = candidatesFor(slot.month, slot.year).filter((t) => !takenIds.has(t.id));
               return (
                 <div key={slot.number} className="px-3 py-2.5 rounded-lg" style={{ border: `1px solid ${LINE}`, background: PAPER }}>
                   <div className="flex items-center justify-between gap-2 mb-2 flex-wrap">
@@ -4124,7 +4491,7 @@ function doPost(e) {
 
       <div className="ledger-card" style={{ background: RUST_SOFT, border: `1px solid ${RUST_ICON}` }}>
         <div className="flex items-center gap-2 mb-2"><ShieldAlert size={15} color={RUST} /><h3 className="text-[13.5px] font-semibold" style={{ color: RUST }}>Zona de risco</h3></div>
-        <p className="text-[12.5px] mb-3" style={{ color: INK }}>Apaga permanentemente <b>todos os {transactionCount} lançamentos</b> do ano atual (não afeta categorias, cartões, veículos nem anos já arquivados).</p>
+        <p className="text-[12.5px] mb-3" style={{ color: INK }}>Apaga permanentemente <b>todos os {transactionCount} lançamentos</b> dos anos ainda não arquivados — o ano atual e os futuros, se houver (não afeta categorias, cartões, veículos nem anos já arquivados).</p>
         <button onClick={() => { setResetModalOpen(true); setConfirmText(""); }} className="flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-[13px] font-medium text-white" style={{ background: RUST }}>
           <Eraser size={14} /> Resetar todos os lançamentos
         </button>
@@ -4135,7 +4502,7 @@ function doPost(e) {
           <div className="flex items-start gap-3 mb-4">
             <div style={{ background: RUST_SOFT, borderRadius: 999, padding: 10, flexShrink: 0 }}><ShieldAlert size={18} color={RUST} /></div>
             <p className="text-[13px]" style={{ color: INK }}>
-              Isso vai excluir permanentemente <b>todos os {transactionCount} lançamentos</b> do ano atual, em todos os meses. Essa ação não pode ser desfeita.
+              Isso vai excluir permanentemente <b>todos os {transactionCount} lançamentos</b> dos anos não arquivados, em todos os meses. Essa ação não pode ser desfeita.
               Para confirmar, digite <b>RESETAR</b> no campo abaixo.
             </p>
           </div>
@@ -4156,14 +4523,15 @@ function doPost(e) {
 /* =========================================================================
    TAB: RELATÓRIO ANUAL
    ========================================================================= */
-function RelatorioTab({ categories, transactions, yearTotals, catById, currentYear, archivedYears, archiveCurrentYear }) {
-  const archivedYearsList = Object.keys(archivedYears).map(Number).sort((a, b) => b - a);
-  const [selectedYear, setSelectedYear] = useState(currentYear);
+function RelatorioTab({ categories, transactions, yearTotals, catById, currentYear, archivedYears, archiveCurrentYear, selectedYear, setSelectedYear, availableYears }) {
   const [archiveModalOpen, setArchiveModalOpen] = useState(false);
   const [confirmText, setConfirmText] = useState("");
 
+  /* O ano é navegação compartilhada com as outras telas e `transactions` já chega filtrado por
+     ele — inclusive quando é um ano arquivado. Antes esta aba tinha estado de ano próprio, que
+     divergia do dataset recebido e fazia o título mostrar um ano diferente do dos números. */
   const isViewingCurrent = selectedYear === currentYear;
-  const dataset = isViewingCurrent ? transactions : (archivedYears[selectedYear] || []);
+  const dataset = transactions;
 
   const rows = useMemo(() => {
     const build = (list, type) => list.map((c) => {
@@ -4199,12 +4567,8 @@ function RelatorioTab({ categories, transactions, yearTotals, catById, currentYe
           <p className="text-[13px] mt-1" style={{ color: SLATE }}>Consolidação mês a mês de todas as categorias, de Janeiro a Dezembro.</p>
         </div>
         <div className="flex items-center gap-2 flex-wrap">
-          {archivedYearsList.length > 0 && (
-            <select value={selectedYear} onChange={(e) => setSelectedYear(Number(e.target.value))} className={inputCls} style={{ ...inputStyle, width: 160 }}>
-              <option value={currentYear}>{currentYear} (ano atual)</option>
-              {archivedYearsList.map((y) => <option key={y} value={y}>{y} (arquivado)</option>)}
-            </select>
-          )}
+          <YearNav selectedYear={selectedYear} setSelectedYear={setSelectedYear} availableYears={availableYears}
+            currentYear={currentYear} archivedYears={archivedYears} />
           {isViewingCurrent && (
             <button onClick={() => { setArchiveModalOpen(true); setConfirmText(""); }} className="flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-[13px] font-medium btn-ghost" style={{ border: `1px solid ${LINE}`, color: GOLD_INK }}>
               <Archive size={14} /> Arquivar {currentYear} e iniciar {currentYear + 1}
@@ -4213,7 +4577,7 @@ function RelatorioTab({ categories, transactions, yearTotals, catById, currentYe
         </div>
       </header>
 
-      {!isViewingCurrent && (
+      {selectedYear < currentYear && (
         <div className="flex items-center gap-2 px-3.5 py-2.5 rounded-lg mb-5 text-[12.5px]" style={{ background: GOLD_SOFT, color: GOLD_INK }}>
           <Archive size={14} /> Você está vendo o histórico arquivado de {selectedYear} — somente leitura.
         </div>
@@ -4269,7 +4633,7 @@ function RelatorioTab({ categories, transactions, yearTotals, catById, currentYe
           <div className="flex items-start gap-3 mb-4">
             <div style={{ background: GOLD_SOFT, borderRadius: 999, padding: 10, flexShrink: 0 }}><Archive size={18} color={GOLD_INK} /></div>
             <p className="text-[13px]" style={{ color: INK }}>
-              Isso move todos os lançamentos de <b>{currentYear}</b> para o histórico (você poderá consultá-los depois, só leitura) e libera os 12 meses em branco para <b>{currentYear + 1}</b>. Categorias, cartões e veículos cadastrados continuam os mesmos.
+              Isso move os lançamentos de <b>{currentYear}</b> para o histórico (você poderá consultá-los depois, só leitura) e passa o ano de trabalho para <b>{currentYear + 1}</b>. O que já estiver lançado em {currentYear + 1} — parcelas que viraram o ano, por exemplo — <b>continua lá</b>, não é apagado. Categorias, cartões e veículos cadastrados continuam os mesmos.
               Para confirmar, digite <b>ARQUIVAR</b> no campo abaixo.
             </p>
           </div>

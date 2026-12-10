@@ -1,7 +1,7 @@
 {
   "name": "meufinanceiro",
   "private": true,
-  "version": "1.9.3",
+  "version": "1.12.0",
   "type": "module",
   "scripts": {
     "dev": "vite",

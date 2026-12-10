@@ -110,6 +110,11 @@ apagar o ano anterior ao virar (perderia o histórico).
 arquivado?" — hoje só Lançamentos e Relatório Anual navegam pelo histórico; Dashboard e
 Parcelas & Recorrências permanecem restritos ao ano corrente, por serem telas de gestão ativa.
 
+> ⚠️ **SUBSTITUÍDA EM 2026-12-10** pela decisão "Ano como eixo de navegação" no final deste
+> arquivo. A parte que caiu é "apenas um ano é editável": ano corrente e **futuros** passaram a
+> ser editáveis. A parte que **permanece** é o ano arquivado ser somente leitura, e "Arquivar
+> ano" continuar existindo. Leia a decisão nova antes de usar este registro.
+
 ---
 
 ## 2026-08-15 (registro · origem v15) · Ids internos vão para a planilha, não só os nomes
@@ -545,6 +550,53 @@ categorias: os demais seeds retornam vazio e não têm esse problema.
 
 ---
 
+## 2026-12-02 · Ordenação da lista é escolha do usuário, não novo padrão
+
+**Decisão**: os cabeçalhos da tabela de Lançamentos viraram botões de ordenação, com ciclo
+crescente → decrescente → **volta à ordem padrão**. Sem ordenação escolhida, a lista mantém
+exatamente a ordem de antes (receitas antes de despesas; na busca global, mês primeiro).
+
+**Motivo**: a ordem padrão não é arbitrária — separa entrada de saída, que é como a tela é
+lida. Trocá-la por "ordenado por descrição" seria mudar o comportamento de quem não pediu
+nada. O terceiro clique existe para o usuário conseguir voltar ao padrão sem recarregar.
+
+**Alternativas rejeitadas**: ciclo de dois estados sem volta ao padrão (deixaria o usuário
+preso numa ordenação); persistir a ordenação entre sessões (é preferência de momento, e
+guardá-la contraria a regra de só quatro itens no `localStorage` — `Projeto.md`, seção 5).
+
+**Consequência**: `Status` **não** ordena em ordem alfabética, e sim por urgência
+(`STATUS_ORDER`: vencido → vence em breve → pendente → pago → não será pago); alfabético ali
+não diria nada. `Vencimento` ordena pela data **efetiva** (`effectiveDueDate`), já com fim de
+semana e feriado empurrados, para casar com o status que a tela mostra. Empates desempatam por
+mês (na busca global) e descrição, para a ordem não variar entre renderizações.
+
+---
+
+## 2026-12-02 · O valor de um parcelamento em aberto é alterável, como já era o da recorrência
+
+**Decisão**: o card de parcelamento ganhou "Alterar valor das parcelas em aberto", reaproveitando
+`changeRecurrenceAmount()` e a `ChangeAmountModal`, que passaram a servir às duas seções. Num
+parcelamento a modal fala em **parcela** ("A partir da parcela 3/5 · Outubro") e só oferece as
+parcelas em aberto; numa recorrência segue falando em mês.
+
+**Motivo**: a função já era genérica — filtra por `recurringGroupId`, `month >= fromMonth` e
+`!paid` —, então o que faltava era só a porta de entrada. Parcela reajustada no meio do contrato
+é caso comum, e a alternativa manual era editar cada parcela uma a uma.
+
+**Alternativas rejeitadas**: uma segunda função só para parcelamentos (duplicaria a regra de
+"não mexer no que está pago", que é a parte delicada); recalcular o valor total do parcelamento
+a partir do novo valor, como se todas as parcelas valessem o mesmo (apagaria o histórico do que
+já foi pago pelo valor antigo).
+
+**Consequência**: as parcelas passam a poder ter **valores diferentes entre si**, o que o
+agregado do card não suportava — ele fazia `total = parcelas × valor da primeira`. Agora
+`unitAmount` é o valor **em vigor daqui pra frente** (primeira parcela em aberto) e o total é a
+soma real das parcelas existentes mais a projeção das ainda não materializadas; o card avisa
+quando os valores divergem. Corrigida junto a validação da modal, que aceitava valor negativo
+por testar `if (amount)` — a armadilha já registrada em `Conhecimento.md`.
+
+---
+
 ## 2026-08-15 · Adoção do padrão de contexto do `Basic AI Project Rules.md`
 
 **Decisão**: o antigo `Contextos/CONTEXT.md` — arquivo único que acumulava escopo, arquitetura,
@@ -567,3 +619,92 @@ porquê virou este arquivo, as armadilhas viraram `Conhecimento.md` e o que falt
 pelo Git), então sua remoção é definitiva e o texto original não é recuperável pelo
 repositório — o que sobreviveu dele é o que está nos arquivos de `Contextos/`. De agora em
 diante, o registro cronológico é o `Chat.log`.
+
+---
+
+## 2026-12-10 · Ano como eixo de navegação (substitui "ano corrente único operável")
+
+**Decisão**: o ano deixou de ser uma trava e passou a ser **navegação**. Três partes:
+
+1. `transactions` guarda **todos os anos não arquivados** (corrente e futuros), não só o
+   corrente. Ano arquivado continua em `archivedYears`, somente leitura.
+2. Existe um `selectedYear` compartilhado por Dashboard, Lançamentos, Cartões e Relatório.
+   Navegar **não altera** `currentYear`: o ano corrente segue sendo o ano de trabalho (o que a
+   barra lateral mostra e o que "Arquivar ano" fecha), para um clique de navegação não mudar o
+   estado do sistema.
+3. Séries parceladas **atravessam a virada do ano** em vez de parar em dezembro.
+
+O critério de "arquivado" é **`ano < currentYear`**, não a presença da chave em
+`archivedYears`: num navegador limpo esse mapa está vazio, e um teste baseado nele traria todo
+o histórico de volta como editável.
+
+**Motivo**: o pedido do usuário em 2026-12-10 — *"estamos em dezembro e temos parcelas que
+continuam para o próximo ano, sendo assim eu deveria poder navegar entre os anos e não ser um
+ano preso"*. E, mais grave que a limitação de navegação, havia **perda silenciosa de dado**:
+`if (m > 11) break` fazia uma compra em 12x lançada em dezembro criar **uma parcela só** — as
+outras onze não existiam em lugar nenhum, nem na planilha. A premissa da decisão antiga ("a
+planilha se fecha no fim do ano") não vale para parcelamento, que é justamente o que não
+respeita a fronteira do ano.
+
+**O que foi preservado da decisão antiga**: ano arquivado é somente leitura, e "Arquivar ano"
+continua existindo. O usuário foi consultado sobre remover o conceito por inteiro e **optou por
+mantê-lo** — a proteção do histórico não era o problema, a trava do ano futuro era.
+
+**Alternativas rejeitadas**:
+- *Só destravar a virada do ano* (criar as parcelas de 2027 sem navegação real): corrigiria a
+  perda de dado, mas deixaria as parcelas invisíveis e inoperáveis até o ano virar.
+- *Tornar todos os anos editáveis, arquivados inclusive*: removeria a proteção do histórico sem
+  que o usuário tivesse pedido isso, e esvaziaria o "Arquivar ano".
+
+**Consequência — a mais importante deste arquivo**: passaram a existir **dois funis de
+cálculo**, e usar o errado produz número errado em silêncio:
+
+| Funil | Escopo | Para quê |
+| --- | --- | --- |
+| `activeTransactions` | só o ano selecionado | toda soma de período: KPIs, gráficos, subtotais, orçamentos, relatório, pendências |
+| `activeAllYears` | todos os anos não arquivados | o que **atravessa** o ano: fatura de cartão e séries de parcelas |
+
+Fatura de cartão **tem** de usar o funil global: uma compra de dezembro com fechamento no meio
+do mês cai na fatura de janeiro do ano seguinte, e escopar por ano a faria desaparecer.
+
+Consequência correlata: comparar "daqui pra frente" numa série passou a exigir **ordinal**
+(`ano × 12 + mês`, helper `entryOrdinal`). Comparar só por mês trata janeiro/2027 (mês 0) como
+anterior a dezembro/2026 (mês 11) — ver `Conhecimento.md`.
+
+---
+
+## 2026-12-10 · Atualização de série: patch diferencial, a partir do mês atual
+
+**Decisão**: `changeRecurrenceAmount` (só o valor) virou `updateRecurrenceFrom(groupId,
+fromOrdinal, patch)`, que aplica **vários campos** — valor, descrição, categoria/subcategoria,
+dia de vencimento e cartão — às ocorrências em aberto a partir de um ponto. Duas regras:
+
+1. O ponto de partida padrão é o **mês atual pelo relógio**, não a primeira parcela em aberto.
+   Com parcelas atrasadas, as duas coisas diferem, e o usuário pediu "do mês atual e próximos".
+   As atrasadas continuam escolhíveis no seletor; só deixaram de ser o padrão.
+2. O `patch` leva **só os campos que diferem** do estado atual da série, e a modal lista em
+   "Vai alterar: …" exatamente o que será aplicado.
+
+**Motivo**: corrigir a categoria de um parcelamento de 12x exigia editar doze lançamentos um
+por um — o único campo editável em série era o valor.
+
+O patch diferencial existe para um risco concreto: mandar o objeto inteiro do formulário
+sobrescreveria, com os valores iniciais dos campos, aquilo que o usuário não pediu para mexer.
+O resumo "Vai alterar:" é o contrapeso — nenhuma conta muda sem o usuário ter lido o que muda.
+
+**Alternativas rejeitadas**:
+- *Uma caixa "aplicar" por campo*: explícito, mas polui um formulário de sete campos para
+  resolver um caso que o resumo já cobre.
+- *Rebaixar a linha de comparação quando o usuário troca o ponto de partida*: perderia o que
+  ele já tivesse digitado. Fica a fricção conhecida abaixo, que é o preço dessa escolha.
+
+**Consequência**: a linha de comparação é a parcela do mês atual, **congelada na abertura** da
+modal. Numa série com valores diferentes entre si, mover o ponto de partida para uma parcela
+cujo valor já é diferente e não tocar em nada deixa o botão desabilitado ("Nenhum campo foi
+alterado ainda") — não há mudança a aplicar, porque o formulário mostra a linha de comparação,
+não aquela parcela. É fricção, não erro: nada muda sem ser pedido.
+
+**O que ficou de fora, de propósito**: o vínculo com **veículo**. Ele é administrado pelo
+módulo de veículos, que conta as parcelas pagas a partir dele; mexer aqui bagunçaria aquele
+contador — o mesmo que o usuário já relatou quebrado em agosto.
+

@@ -140,6 +140,27 @@ Com a planilha vazia (primeira sincronização), a taxonomia local sobe inteira.
 
 **Só afeta categorias**: os seeds de cartões, veículos e lançamentos retornam vazio.
 
+### Classe Tailwind montada por interpolação não existe
+
+O Tailwind gera CSS a partir das classes que **encontra escritas por extenso** no código: um
+`className={`text-${align}`}` nunca produz `text-right`, e a regra simplesmente não existe.
+Apareceu ao criar o cabeçalho ordenável, que precisa de alinhamento variável por coluna.
+
+**Solução**: alinhamento (e qualquer valor dinâmico) vai por `style`, não por classe montada.
+Classe interpolada só funciona se as variantes completas estiverem escritas em algum lugar que
+o scanner leia.
+
+### Parcelas de uma mesma série podem ter valores diferentes
+
+Desde que é possível alterar o valor das parcelas em aberto, `installmentTotal × valor da
+primeira parcela` deixou de ser o total do parcelamento — a primeira costuma estar paga, pelo
+valor antigo. O agregado correto é a soma real das parcelas que existem **mais** a projeção
+das que ainda não foram materializadas (série longa só é criada até dezembro do ano corrente).
+
+`group.unitAmount` passou a ser o valor da **primeira parcela em aberto** — o que vale daqui
+pra frente —, e `group.mixedAmounts` sinaliza quando os valores divergem. Qualquer tela nova
+que mostre "valor por parcela" deve usar esses campos, não `entries[0].amount`.
+
 ### Um erro de render derruba o app inteiro
 
 Não existe *error boundary*. Exceção não tratada durante o render leva a tela em branco, sem
@@ -296,6 +317,42 @@ inicializa sem `document` e falha de forma confusa.
 ---
 
 ## Detalhes de implementação que não são óbvios
+
+- **`updateRecurrenceFrom` recebe um patch DIFERENCIAL, nunca o formulário inteiro.** Mandar
+  todos os campos sobrescreveria, com os valores iniciais do formulário, aquilo que o usuário
+  não pediu para mudar — e isso em várias parcelas de uma vez, sem erro nenhum na tela. A
+  `UpdateSeriesModal` compara cada campo com a parcela do mês atual e só inclui o que difere.
+- **Trocar a categoria OBRIGA a mandar a subcategoria junto.** Uma subcategoria pertence a uma
+  categoria; deixar a antiga ao trocar de categoria grava um `subId` que não existe ali, e a
+  linha passa a exibir o id cru em vez do nome (`subById` devolve undefined e o código cai no
+  fallback). A modal reseta para a primeira subcategoria da categoria nova.
+- **"Mês atual" numa série vem do RELÓGIO, não do mês selecionado na tela.** `TODAY` é a
+  referência; `selectedMonth`/`selectedYear` são navegação e podem estar em qualquer lugar
+  quando a modal abre, a partir de um card que mostra séries de todos os anos.
+
+- **Há DOIS funis de cálculo, e escolher o errado dá número errado sem erro nenhum**
+  (desde 2026-12-10, quando o ano virou eixo de navegação):
+  `activeTransactions` é só o **ano selecionado** e é a base de toda soma de período;
+  `activeAllYears` são **todos os anos não arquivados** e serve ao que atravessa o ano.
+  Fatura de cartão usa o **global**, obrigatoriamente: compra de dezembro com fechamento no
+  meio do mês cai na fatura de janeiro do ano seguinte, e o funil por ano a faria desaparecer
+  da fatura. Verificado no navegador: compra de 25/12/2027, cartão fechando dia 20, aparece na
+  fatura de janeiro/2028 (ciclo 21/12–20/01).
+- **Comparar "daqui pra frente" numa série exige ORDINAL, nunca o mês.** Use
+  `entryOrdinal(e)` (= `ano × 12 + mês`). Comparar por mês trata janeiro/2027 (`month` 0) como
+  **anterior** a dezembro/2026 (`month` 11), e "alterar o valor a partir da parcela 5" acabaria
+  alterando parcelas já passadas. Pela mesma razão os `<option>` das modais de série têm o
+  ordinal como `value` e mostram o ano no rótulo: uma série de 24x tem **dois** "Dezembro", e um
+  `<option value={mês}>` seria ambíguo.
+- **O teste de "ano arquivado" é `ano < currentYear`**, não `archivedYears[ano] !== undefined`.
+  Num navegador limpo `archivedYears` está vazio (ele é preenchido pela sincronização), então o
+  teste pela chave traria todo o histórico de volta como editável. Arquivar sempre avança
+  `currentYear`, o que torna a comparação por ano confiável.
+- **`selectedYear` (navegação) e `currentYear` (ano de trabalho) são coisas diferentes.**
+  Navegar não altera `currentYear` — ele é o alvo do "Arquivar ano" e o que vai para a planilha
+  como `AnoAtual`. Um componente que precise de "o ano que o usuário está vendo" tem de usar
+  `selectedYear`; usar `currentYear` ali faz o título mostrar um ano e os números mostrarem
+  outro (foi o que aconteceu no `RelatorioTab` durante esta mudança, pego no teste manual).
 
 - **`CURRENT_MONTH_IDX` lê o relógio** (`new Date().getMonth()`) desde 2026-08-16 — é o mês em
   que o app abre. Era fixo em `6` (Julho), herança do mês da migração da planilha legada, e

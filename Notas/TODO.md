@@ -7,6 +7,83 @@ Regras: checklist Markdown, tarefas agrupadas por categoria.
 
 ---
 
+## 🔥 Pedido de 2026-12-10 (segundo) — atualizar parcelamento / ordenar lançamentos
+
+- [x] **Atualizar um parcelamento em andamento, valendo do mês atual em diante.** ✅
+      **2026-12-10.** A modal de série deixou de mudar só o valor: agora altera descrição,
+      categoria, subcategoria, dia de vencimento e cartão, aplicando só os campos que o usuário
+      de fato mexeu e listando quais são antes de confirmar. O ponto de partida padrão passou a
+      ser o **mês atual pelo relógio** — antes era a parcela em aberto mais antiga, que com
+      atraso cai num mês passado. **Testado em 10/12**: série de 6 (out/2026–mar/2027) com
+      out e nov atrasadas e jan/2027 paga — o padrão abriu em dez/2026; trocar só a categoria
+      mudou dez a mar e deixou out e nov intactas, com a subcategoria corrigida para uma válida
+      da categoria nova; mudar o valor para 777 pulou a parcela paga de janeiro, que ficou em
+      500. Totais do card conferidos (R$ 3.831 total, R$ 3.331 em aberto).
+- [x] **Ordenar lançamentos por data ou nome.** ✅ Já existia desde **2026-12-02** (testado
+      naquela data): cabeçalhos clicáveis em Descrição, Mês, Categoria, Vencimento, Status e
+      Valor. Nenhuma alteração foi necessária. O pedido veio provavelmente porque **nada
+      estava publicado** — ver a pendência de deploy abaixo.
+
+---
+
+## 🔥 Pedido de 2026-12-10 — navegação entre anos
+
+- [x] **O ano virou eixo de navegação.** ✅ **2026-12-10.** Seletor de ano (`YearNav`)
+      compartilhado por Dashboard, Lançamentos, Cartões e Relatório Anual. Ano corrente e
+      **futuros** editáveis; arquivados (`ano < currentYear`) seguem somente leitura. Navegar
+      **não** altera o ano de trabalho — escolha do usuário, para um clique de navegação não
+      mexer no alvo do "Arquivar ano".
+      **Conflitava com decisão registrada** ("ano corrente único operável", 2026-08-15): o
+      conflito foi apontado ao usuário antes de codar, ele escolheu o alcance, e a decisão
+      antiga está marcada como substituída em `Decisoes.md`.
+- [x] **Parcelamento atravessa a virada do ano.** ✅ **2026-12-10.** Era perda silenciosa de
+      dado: `if (m > 11) break` fazia uma compra em 12x lançada em dezembro criar **uma**
+      parcela e descartar as outras onze, que não existiam nem na planilha. Valia igual para as
+      parcelas de financiamento de veículo. **Testado em 10/12**: 12x em dez/2026 gera a
+      parcela 1 em 2026 e as 2–12 em jan–nov/2027, com os dias úteis calculados nas datas de
+      2027.
+- [x] **Arquivar ano deixou de levar os outros anos junto.** ✅ **2026-12-10.** Arquivava
+      `transactions` inteiro; agora arquiva só o ano corrente e preserva o que já estava
+      lançado adiante. **Testado**: arquivar 2026 manteve as 11 parcelas de 2027 intactas.
+- [x] **"Restam" de um parcelamento com valores diferentes.** ✅ **2026-12-10.** Calculava
+      `parcelas restantes × valor da próxima em aberto`, o que mentia desde que passou a ser
+      possível alterar o valor das parcelas em aberto (1.10.0). Agora soma os valores reais.
+      **Testado**: série de 12 com 4 a R$ 300 e 8 a R$ 450 mostra R$ 4.800, não R$ 3.600.
+- [x] **Importação de extrato respeita o ano da data lida.** ✅ **2026-12-10.** O ano vinha
+      sendo descartado; com vários anos operáveis, isso importaria no ano errado.
+
+---
+
+## 🔥 Pedido de 2026-12-02
+
+- [x] **Ordenação na lista de lançamentos.** ✅ Cabeçalhos clicáveis em Descrição, Mês (só na
+      busca global), Categoria, Vencimento, Status e Valor, com ciclo crescente → decrescente →
+      ordem padrão. A ordem padrão de antes foi preservada. `Status` ordena por **urgência**, não
+      alfabeticamente; `Vencimento` usa a data **efetiva** (fim de semana/feriado já empurrados);
+      texto compara com `Intl.Collator("pt-BR")`. Decisão em `Contextos/Decisoes.md`.
+      **Testado**: as cinco colunas nos dois sentidos e o retorno ao padrão no 3º clique;
+      "Água e luz" antes de "Aluguel" (colação correta); na busca global, ordenar por valor cruza
+      os meses; funciona por toque em viewport de 375px; contraste 5,6:1 (claro) e 6,2:1 (escuro),
+      com a coluna ativa destacada.
+- [x] **Alterar o valor das parcelas em aberto de um parcelamento.** ✅ Botão novo no card de
+      parcelamento, reusando a função e a modal que já existiam para recorrência — a modal agora
+      fala em "parcela" e só oferece as que estão em aberto. Corrigida a validação, que aceitava
+      valor negativo.
+      **Testado**: série de 5 parcelas com 2 pagas — alterar de 500 para 420 mudou só as 3 em
+      aberto e deixou as pagas intactas; aplicar "a partir da parcela 5/5" mudou só aquela; a
+      planilha recebeu exatamente as 3 linhas em aberto; a recorrência indefinida continua
+      funcionando na mesma modal, sem regressão.
+- [x] **Rotação do `Chat.log`.** ✅ **2026-12-10**, depois de várias sessões pendente. O
+      arquivo havia chegado a **1069 linhas** (limite: 400). Os 19 registros de 2026-08-15 e
+      2026-08-16 foram movidos **verbatim** para `Contextos/Historico/Chat-2026-08.log`
+      (918 linhas); o log ativo caiu para ~190 linhas e cobre de 2026-12-02 em diante.
+      Nada apagado, alterado ou resumido — as três proibições do `Basic AI Project Rules.md`
+      seguem respeitadas, o conteúdo só mudou de arquivo. Conferido por contagem (19 registros
+      de agosto no arquivado, 0 sobrando no ativo) e por hash do bloco movido, registrado no
+      próprio log.
+
+---
+
 ## 🔥 Pedido de 2026-08-16 — quatro correções
 
 - [x] **N1 · Cores de vencido/a vencer ilegíveis no modo noturno.** ✅ Não eram os chips de
@@ -298,7 +375,8 @@ em vez de deixá-la implícita.
       o conteúdo intacto (conferido por checksum antes e depois) — saiu só do índice. O
       `firebase.json` permanece versionado, como deve: é configuração do projeto (pasta
       pública, rewrite de SPA, cabeçalhos de segurança), não cache.
-      **A remoção está preparada (staged), não commitada** — vale a partir do próximo commit.
+      **Confirmado em 2026-12-10**: `.firebase/` não está no índice nem no HEAD — a remoção
+      já foi efetivada. `.firebase/` e `.firebaserc` seguem no disco, intactos e ignorados.
       O arquivo segue existindo nos commits antigos do histórico; como o conteúdo é só uma
       lista de nomes e checksums dos arquivos publicados, sem nada sensível, não há motivo
       para reescrever histórico.
@@ -319,3 +397,28 @@ em vez de deixá-la implícita.
 - [x] **`.firebaserc` no `.gitignore`.** ✅ **2026-08-16**, a pedido do usuário. Acrescentado
       junto o diretório de cache `.firebase/`. Ver a pendência abaixo: o `.gitignore` não
       desrastreia o que já entrou no repositório.
+
+---
+
+## Pendências abertas nesta mudança (2026-12-10)
+
+- [ ] **DEPLOY PENDENTE — o app no ar está muito atrás do repositório.** Produção não tem
+      ordenação, navegação entre anos, modo noturno, loader de carga, dashboard de cartões,
+      conciliação de extrato nem as credenciais novas. Foi o que levou o usuário a pedir, em
+      10/12, duas funcionalidades que já existiam. O commit foi autorizado em 10/12; o
+      **deploy não** — exige autorização explícita à parte (`Ambientes.md`).
+- [ ] **Atualização de série: fricção conhecida com valores diferentes.** A linha de comparação
+      da modal é a parcela do mês atual, congelada na abertura. Mover o ponto de partida para
+      uma parcela de valor diferente e não tocar em nada deixa o botão desabilitado. É o preço
+      de não perder o que já foi digitado — decisão registrada. Rever se incomodar no uso.
+
+- [ ] **Recorrência indefinida continua parando em dezembro do ano em que começa.** Diferente do
+      parcelamento, que tem fim conhecido, uma recorrência sem data de término não tem até onde
+      materializar — escolher um limite seria arbitrário. Hoje ela é estendida ao virar o ano.
+      Decidir se deve passar a gerar adiante (e até quando) é pergunta para o usuário.
+- [ ] **Estado vazio de ano arquivado diz "Adicione um novo lançamento para começar"** num ano
+      que não aceita lançamento. Texto pré-existente, incoerente agora que o banner de somente
+      leitura fica acima dele.
+- [ ] **Verificar a navegação de anos com a planilha real conectada.** O teste de 10/12 rodou
+      sem planilha configurada (dados em memória). A separação editável/arquivado na
+      sincronização foi revisada no código, mas não exercitada contra o Apps Script.

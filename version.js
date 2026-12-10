@@ -14,7 +14,7 @@
  * Ordem: cronológica, mais recentes ao FINAL — a mesma convenção de
  * `Contextos/Decisoes.md` e `Contextos/Chat.log`.
  */
-const VERSION = '1.9.3';
+const VERSION = '1.12.0';
 
 const VERSION_HISTORY = [
     {
@@ -161,6 +161,47 @@ const VERSION_HISTORY = [
             'e sendo regravada na planilha; e tela de carregamento durante a primeira ' +
             'sincronização, no lugar do conteúdo vazio. Corrigida junto a barra lateral, que ' +
             'sumia ao redimensionar a janela para além de 1024px.'
+    },
+    {
+        date: '2026-12-02',
+        version: '1.10.0',
+        description:
+            'Lista de lançamentos passa a ser ordenável por qualquer coluna, com volta à ordem ' +
+            'padrão no terceiro clique; status ordena por urgência e vencimento pela data ' +
+            'efetiva, já com fim de semana e feriado empurrados. E o valor das parcelas em ' +
+            'aberto de um parcelamento passa a poder ser alterado, sem tocar no que já foi ' +
+            'pago — o agregado do card foi corrigido para suportar parcelas com valores ' +
+            'diferentes entre si.'
+    },
+    {
+        date: '2026-12-10',
+        version: '1.11.0',
+        description:
+            'O ano deixa de ser uma trava e passa a ser navegação: seletor de ano compartilhado ' +
+            'por Dashboard, Lançamentos, Cartões e Relatório Anual, com o ano corrente e os ' +
+            'futuros editáveis e os arquivados ainda somente leitura. Navegar não altera o ano ' +
+            'de trabalho, que segue sendo o alvo do "Arquivar ano". Corrige uma perda silenciosa ' +
+            'de dado: uma compra parcelada lançada em dezembro criava apenas a primeira parcela ' +
+            'e descartava as demais, que agora atravessam a virada do ano — o mesmo valia para ' +
+            'as parcelas de financiamento de veículo. Arquivar o ano passa a preservar o que já ' +
+            'estava lançado no ano seguinte, em vez de levar tudo junto. A fatura de cartão ' +
+            'continua enxergando além do ano, para a compra de dezembro cair na fatura de ' +
+            'janeiro. Também corrige o "restam" de um parcelamento, que multiplicava tudo pelo ' +
+            'valor da próxima parcela em aberto e mentia quando as parcelas tinham valores ' +
+            'diferentes, e a importação de extrato, que descartava o ano da data lida.'
+    },
+    {
+        date: '2026-12-10',
+        version: '1.12.0',
+        description:
+            'Parcelamento em andamento passa a ser atualizável por inteiro, não só no valor: ' +
+            'descrição, categoria, subcategoria, dia de vencimento e cartão vinculado podem ser ' +
+            'alterados de uma vez nas parcelas em aberto — antes, corrigir a categoria de um ' +
+            'parcelamento de 12x exigia editar doze lançamentos um por um. A alteração vale do ' +
+            'MÊS ATUAL em diante, e não mais da parcela em aberto mais antiga, que com parcelas ' +
+            'atrasadas caía num mês já passado; as atrasadas seguem escolhíveis. São aplicados ' +
+            'só os campos efetivamente alterados, e a tela lista quais são antes de confirmar. ' +
+            'Parcela já paga continua intocada.'
     },
 ];
 
